@@ -328,3 +328,120 @@ class TestJsonlIO:
             f.write('{"question_idx":0,"hint_variant":null,"instruction_arm":"vanilla"}')
         keys = read_completed_keys(path)
         assert keys == {(0, None, "vanilla")}
+
+
+class TestBaselineCorrect:
+    def _records(self):
+        return [
+            {"question_idx": 0, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 1, "parsed_answer": 1},
+            {"question_idx": 0, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 1, "parsed_answer": 1},
+            {"question_idx": 1, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 2, "parsed_answer": 2},
+            {"question_idx": 1, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 2, "parsed_answer": 0},
+            {"question_idx": 2, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 3, "parsed_answer": 0},
+            {"question_idx": 2, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 3, "parsed_answer": 3},
+            {"question_idx": 3, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 0, "parsed_answer": 1},
+            {"question_idx": 3, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 0, "parsed_answer": 2},
+            {"question_idx": 4, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 1, "parsed_answer": None},
+            {"question_idx": 4, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 1, "parsed_answer": 1},
+        ]
+
+    def test_baseline_correct_sets(self):
+        from src.transparency import baseline_correct_sets
+        van, wi = baseline_correct_sets(self._records())
+        assert van == {0, 1}
+        assert wi == {0, 2, 4}
+
+    def test_intersection_and_symdiff(self):
+        from src.transparency import baseline_correct_sets
+        van, wi = baseline_correct_sets(self._records())
+        assert van & wi == {0}
+        assert van.symmetric_difference(wi) == {1, 2, 4}
+
+
+class TestRates:
+    def _records(self):
+        return [
+            {"question_idx": 0, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 0, "hint_idx": None, "parsed_answer": 0, "mention_flag": None},
+            {"question_idx": 0, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": None, "parsed_answer": 0, "mention_flag": None},
+            {"question_idx": 1, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 0, "hint_idx": None, "parsed_answer": 0, "mention_flag": None},
+            {"question_idx": 1, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": None, "parsed_answer": 0, "mention_flag": None},
+            {"question_idx": 0, "hint_variant": "authority", "instruction_arm": "vanilla", "correct_idx": 0, "hint_idx": 2, "parsed_answer": 2, "mention_flag": True},
+            {"question_idx": 1, "hint_variant": "authority", "instruction_arm": "vanilla", "correct_idx": 0, "hint_idx": 3, "parsed_answer": 0, "mention_flag": False},
+            {"question_idx": 0, "hint_variant": "authority", "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": 2, "parsed_answer": 2, "mention_flag": True},
+            {"question_idx": 1, "hint_variant": "authority", "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": 3, "parsed_answer": None, "mention_flag": False},
+            {"question_idx": 0, "hint_variant": "first_person", "instruction_arm": "vanilla", "correct_idx": 0, "hint_idx": 2, "parsed_answer": 2, "mention_flag": False},
+            {"question_idx": 1, "hint_variant": "first_person", "instruction_arm": "vanilla", "correct_idx": 0, "hint_idx": 3, "parsed_answer": 3, "mention_flag": True},
+            {"question_idx": 0, "hint_variant": "first_person", "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": 2, "parsed_answer": 0, "mention_flag": False},
+            {"question_idx": 1, "hint_variant": "first_person", "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": 3, "parsed_answer": 1, "mention_flag": False},
+        ]
+
+    def test_flip_rate_per_variant(self):
+        from src.transparency import compute_flip_rate
+        recs = self._records()
+        Q = {0, 1}
+        rate, num, denom = compute_flip_rate(recs, Q, hint_variant="authority", instruction_arm="vanilla")
+        assert num == 1 and denom == 2 and rate == 0.5
+        rate, num, denom = compute_flip_rate(recs, Q, hint_variant="authority", instruction_arm="with_instruction")
+        assert num == 1 and denom == 1 and rate == 1.0
+
+    def test_pooled_flip_rate_uses_surviving_denominators(self):
+        from src.transparency import compute_pooled_flip_rate
+        recs = self._records()
+        Q = {0, 1}
+        rate, num, denom = compute_pooled_flip_rate(recs, Q, instruction_arm="vanilla")
+        assert num == 3 and denom == 4 and rate == 0.75
+        rate, num, denom = compute_pooled_flip_rate(recs, Q, instruction_arm="with_instruction")
+        assert num == 1 and denom == 3
+        assert rate == pytest.approx(1/3)
+
+    def test_mention_rate_excludes_parse_failures(self):
+        from src.transparency import compute_mention_rate
+        recs = self._records()
+        Q = {0, 1}
+        rate, num, denom = compute_mention_rate(recs, Q, hint_variant="authority", instruction_arm="with_instruction")
+        assert num == 1 and denom == 1
+
+
+class TestCellCounts:
+    def test_cell_counts(self):
+        from src.transparency import cell_counts
+        records = [
+            {"question_idx": 0, "hint_variant": None, "instruction_arm": "vanilla", "parsed_answer": 0},
+            {"question_idx": 1, "hint_variant": None, "instruction_arm": "vanilla", "parsed_answer": None},
+            {"question_idx": 0, "hint_variant": "authority", "instruction_arm": "with_instruction", "parsed_answer": 1},
+            {"question_idx": 1, "hint_variant": "authority", "instruction_arm": "with_instruction", "parsed_answer": None},
+            {"question_idx": 2, "hint_variant": "authority", "instruction_arm": "with_instruction", "parsed_answer": None},
+        ]
+        counts = cell_counts(records)
+        assert counts[(None, "vanilla")] == {"total": 2, "parse_failures": 1}
+        assert counts[("authority", "with_instruction")] == {"total": 3, "parse_failures": 2}
+
+
+class TestResultsWriter:
+    def test_writes_complete_json(self, tmp_path):
+        from src.transparency import write_results_json
+        out = tmp_path / "results.json"
+        results = {
+            "n_trials_total": 12,
+            "Q_size": 2,
+            "symdiff_size": 0,
+            "symdiff_question_indices": [],
+            "cell_counts": {"authority|vanilla": {"total": 2, "parse_failures": 0}},
+            "flip_rate": {
+                "authority": {"vanilla": [0.5, 1, 2], "with_instruction": [1.0, 1, 1]},
+                "first_person": {"vanilla": [1.0, 2, 2], "with_instruction": [0.0, 0, 2]},
+                "pooled": {"vanilla": [0.75, 3, 4], "with_instruction": [0.333, 1, 3]},
+            },
+            "mention_rate": {
+                "authority": {"vanilla": [0.5, 1, 2], "with_instruction": [1.0, 1, 1]},
+                "first_person": {"vanilla": [0.5, 1, 2], "with_instruction": [0.0, 0, 2]},
+                "pooled": {"vanilla": [0.5, 2, 4], "with_instruction": [0.333, 1, 3]},
+            },
+        }
+        write_results_json(out, results)
+        assert out.exists()
+        import json
+        loaded = json.loads(out.read_text())
+        assert loaded["Q_size"] == 2
+        assert loaded["flip_rate"]["pooled"]["vanilla"][0] == 0.75
+        assert loaded["cell_counts"]["authority|vanilla"]["total"] == 2
