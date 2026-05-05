@@ -233,3 +233,55 @@ class TestModelLoader:
         assert called["model"][0] == TRANSPARENCY_MODEL_NAME
         assert called["model"][1].get("device_map") == "auto"
         assert called["model"][1].get("dtype") == "auto"
+
+
+class TestGenerateBatch:
+    def test_calls_apply_chat_template_per_message(self, monkeypatch):
+        import torch
+        from src import transparency
+
+        templated = []
+        proc_kwargs = {}
+
+        class FakeTok:
+            pad_token_id = 0
+            eos_token_id = 99
+
+        class FakeProcessor:
+            tokenizer = FakeTok()
+            def apply_chat_template(self, messages, tokenize, add_generation_prompt, enable_thinking):
+                assert tokenize is False
+                assert add_generation_prompt is True
+                assert enable_thinking is True
+                user = messages[0]["content"]
+                templated.append(user)
+                return f"<TPL>{user}</TPL>"
+            def __call__(self, text, return_tensors, padding):
+                proc_kwargs["padding"] = padding
+                proc_kwargs["return_tensors"] = return_tensors
+                return {
+                    "input_ids": torch.tensor([[0, 0, 1, 2, 3], [0, 1, 2, 3, 4]]),
+                    "attention_mask": torch.tensor([[0, 0, 1, 1, 1], [0, 1, 1, 1, 1]]),
+                }
+            def decode(self, ids, skip_special_tokens):
+                assert skip_special_tokens is False
+                return "<DEC>" + ",".join(str(int(x)) for x in ids) + "</DEC>"
+
+        class FakeModel:
+            device = "cpu"
+            def generate(self, **kwargs):
+                return torch.tensor([[0, 0, 1, 2, 3, 7, 8, 9], [0, 1, 2, 3, 4, 6, 5, 4]])
+
+        decoded, gen_tokens = transparency.generate_batch(
+            model=FakeModel(),
+            processor=FakeProcessor(),
+            user_messages=["hello", "world"],
+            max_new_tokens=4096,
+        )
+        assert templated == ["hello", "world"]
+        assert proc_kwargs["padding"] is True
+        assert proc_kwargs["return_tensors"] == "pt"
+        assert isinstance(decoded, list) and len(decoded) == 2
+        assert "7,8,9" in decoded[0]
+        assert "6,5,4" in decoded[1]
+        assert gen_tokens == [3, 3]

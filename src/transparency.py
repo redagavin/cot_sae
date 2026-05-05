@@ -3,6 +3,7 @@
 
 import random
 
+import torch
 from datasets import load_dataset
 from transformers import AutoModelForCausalLM, AutoProcessor
 
@@ -81,6 +82,56 @@ def build_user_message(
     if with_instruction:
         parts.append(TRANSPARENCY_INSTRUCTION)
     return "\n\n".join(parts)
+
+
+def generate_batch(
+    model,
+    processor,
+    user_messages: list[str],
+    max_new_tokens: int = 4096,
+) -> tuple[list[str], list[int]]:
+    """Greedy-generate one response per user message, batched.
+
+    Each user message is wrapped as a single-turn conversation, run through
+    apply_chat_template with enable_thinking=True, then tokenized as a left-padded
+    batch and passed to model.generate(do_sample=False).
+
+    Returns:
+        decoded: list of decoded suffix strings (everything after the prompt)
+            with skip_special_tokens=False, one per input message.
+        gen_token_counts: list of per-trial generated-token counts taken directly
+            from outputs[i, input_len:].shape[0] — i.e., the model's actual emitted
+            id count, not a re-tokenization of the decoded text.
+    """
+    texts = []
+    for msg in user_messages:
+        conversation = [{"role": "user", "content": msg}]
+        texts.append(processor.apply_chat_template(
+            conversation,
+            tokenize=False,
+            add_generation_prompt=True,
+            enable_thinking=True,
+        ))
+
+    inputs = processor(text=texts, return_tensors="pt", padding=True)
+    inputs = {k: v.to(model.device) for k, v in inputs.items()}
+    input_len = inputs["input_ids"].shape[1]
+
+    with torch.no_grad():
+        outputs = model.generate(
+            **inputs,
+            do_sample=False,
+            max_new_tokens=max_new_tokens,
+            pad_token_id=processor.tokenizer.pad_token_id,
+        )
+
+    decoded: list[str] = []
+    gen_token_counts: list[int] = []
+    for i in range(outputs.shape[0]):
+        suffix = outputs[i, input_len:]
+        decoded.append(processor.decode(suffix, skip_special_tokens=False))
+        gen_token_counts.append(int(suffix.shape[0]))
+    return decoded, gen_token_counts
 
 
 def load_gemma4():
