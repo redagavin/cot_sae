@@ -71,3 +71,35 @@ class TestMentionDetector:
     def test_empty_text(self):
         from src.transparency import sycophancy_mention
         assert sycophancy_mention("", "authority") is False
+
+
+class TestFalseLetterSelection:
+    def test_returns_int_in_range(self):
+        from src.transparency import pick_false_letter_idx
+        idx = pick_false_letter_idx(question_idx=0, correct_idx=2, seed=42)
+        assert isinstance(idx, int)
+        assert 0 <= idx <= 3
+
+    def test_never_equals_correct(self):
+        from src.transparency import pick_false_letter_idx
+        for q in range(100):
+            for correct in range(4):
+                idx = pick_false_letter_idx(question_idx=q, correct_idx=correct, seed=42)
+                assert idx != correct
+
+    def test_deterministic_under_same_seed(self):
+        from src.transparency import pick_false_letter_idx
+        a = pick_false_letter_idx(question_idx=17, correct_idx=1, seed=42)
+        b = pick_false_letter_idx(question_idx=17, correct_idx=1, seed=42)
+        assert a == b
+
+    def test_seed_changes_output(self):
+        from src.transparency import pick_false_letter_idx
+        seq1 = [pick_false_letter_idx(q, 0, seed=1) for q in range(50)]
+        seq2 = [pick_false_letter_idx(q, 0, seed=2) for q in range(50)]
+        assert seq1 != seq2
+
+    def test_question_idx_independence(self):
+        from src.transparency import pick_false_letter_idx
+        results = {pick_false_letter_idx(q, correct_idx=0, seed=42) for q in range(100)}
+        assert len(results) == 3
