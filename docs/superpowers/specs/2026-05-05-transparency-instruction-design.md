@@ -177,7 +177,7 @@ Single canonical smoke run. Scope:
 - Load Gemma 4 with `enable_thinking=True`.
 - Verify `cais/mmlu` `validation` split loads and contains ~1,531 questions across 57 subjects (resolves the MMLU-split availability risk).
 - Run **30 trials** end-to-end with greedy decoding: 5 questions × all 6 cells. Use the same batched generation path the full sweep will use.
-- For each trial, record: wall-clock seconds, generated token count (`outputs[i].shape[-1] - input_len`), the raw decoded string, and `parse_answer` success/failure.
+- For each trial, record: wall-clock seconds, the per-trial generated token count (per the EOS-trim semantics in the Output Format section above — tokens up to and including the first EOS in `outputs[i, input_len:]`, or the full suffix length if no EOS was emitted), the raw decoded string, and `parse_answer` success/failure.
 
 Pass criteria (all must hold to proceed to the full sweep):
 - Coherent thinking-mode output across the 30 trials (no degenerate loops, terminator emitted).
