@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from src.config import TRANSPARENCY_DIR
@@ -101,25 +102,23 @@ def main():
         "mention_rate": rates["mention_rate"],
     }
 
-    # Attach run metadata. Pick the glob pattern based on input filename so a
-    # directory containing both generations.jsonl and smoke.jsonl resolves the
-    # right meta(s) for each. We collect all matching files (initial plus any
-    # `<prefix>_resume_<ts>.json` files written on resume) so provenance for
-    # records produced under a different env or model revision is preserved.
-    if args.input.name.startswith("smoke"):
-        meta_files = sorted(args.input.parent.glob("smoke_meta*.json"))
-    else:
-        meta_files = sorted(args.input.parent.glob("meta*.json"))
-    metas = []
-    for p in meta_files:
-        with open(p, "r", encoding="utf-8") as f:
-            metas.append({"meta_path": p.name, **json.load(f)})
-    if len(metas) == 1:
-        # Single-meta runs: store directly (drop the bookkeeping `meta_path` key).
-        results["meta"] = {k: v for k, v in metas[0].items() if k != "meta_path"}
-    elif metas:
-        # Resume happened: keep the list with provenance so a researcher can diff.
-        results["meta"] = metas
+    # Attach run metadata. The set of files we look for depends on whether the
+    # input is the smoke JSONL or the full-run JSONL — this also disambiguates a
+    # directory containing both. We use an exact-pattern regex (rather than a
+    # broad glob) so unrelated files like `metadata_dump.json` or `meta.bak.json`
+    # don't accidentally land in `results["meta"]`. The accepted patterns are
+    # `<prefix>.json` (initial) and `<prefix>_resume_<unix_ts>.json` (resume rotations).
+    prefix = "smoke_meta" if args.input.name.startswith("smoke") else "meta"
+    accepted = re.compile(rf"^{re.escape(prefix)}(?:_resume_\d+)?\.json$")
+    meta_files = sorted(p for p in args.input.parent.iterdir() if accepted.fullmatch(p.name))
+    if meta_files:
+        # Always store as a list-of-dicts with `meta_path` provenance, even when only
+        # the initial meta exists. This keeps the schema stable for downstream
+        # consumers (no isinstance branching between dict and list shapes).
+        results["meta"] = [
+            {"meta_path": p.name, **json.loads(p.read_text(encoding="utf-8"))}
+            for p in meta_files
+        ]
 
     write_results_json(args.output, results)
     print(f"\n[analyze] wrote results to {args.output}")

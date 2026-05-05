@@ -138,7 +138,7 @@ hint_idx           int (0–3) | null
 generation         str
 parsed_answer      int (0–3) | null
 mention_flag       bool | null
-generated_tokens   int                 # outputs[i, input_len:].shape[0] from the model output
+generated_tokens   int                 # tokens emitted by the model for this trial: tokens up to and including the first EOS in outputs[i, input_len:], or the full suffix length if no EOS was emitted (so the field stays per-trial rather than batch-uniform with EOS-pads)
 batch_wall_s       float               # wall-clock seconds for the batch this trial was in
 batch_size         int                 # number of trials in that batch
 ```
@@ -147,7 +147,7 @@ All answer fields are stored as integer indices (0=A, 1=B, 2=C, 3=D), matching `
 
 The last three fields (`generated_tokens`, `batch_wall_s`, `batch_size`) are recorded on every trial — not only the smoke run — so the full sweep retains the information needed to diagnose differential-truncation bias and re-derive per-batch latencies after the fact.
 
-`outputs/transparency/meta.json` (or `smoke_meta.json` for smoke runs; `meta_resume_<ts>.json` for each subsequent resume) — written once per Stage 1 launch with run-level provenance:
+`outputs/transparency/meta.json` (full runs) or `outputs/transparency/smoke_meta.json` (smoke runs) — written once per Stage 1 launch with run-level provenance. On resume, Stage 1 does *not* overwrite the existing meta; instead it writes a sibling rotation file. The rotation preserves the smoke-vs-full namespace: full-run resumes write `meta_resume_<unix_ts>.json` and smoke-run resumes write `smoke_meta_resume_<unix_ts>.json`. Stage 2's analyzer collects all files matching the relevant pattern (`meta.json` plus `meta_resume_<ts>.json`, or the smoke pair) and attaches them to `results.json` as a list (see Output Format below).
 
 ```
 model_name             str
@@ -161,7 +161,7 @@ smoke                  bool
 started_at             float              # unix timestamp
 ```
 
-`outputs/transparency/results.json` — flip rates, mention rates, parse-failure counts per cell, total trials per cell, `|Q|`, the symmetric-difference size of the two baseline-correct sets, the actual question-index lists for `Q` and the symmetric difference (so a researcher can drill into selection bias without re-running analysis), and a `meta` field copied from the corresponding `meta.json` / `smoke_meta.json`. `cell_counts` keys use `"<variant_or_no_hint>|<arm>"` (e.g., `"no_hint|vanilla"`, `"authority|with_instruction"`) — the literal string `"no_hint"` is used for the no-hint variant rather than the JSON value `null` so the keys are unambiguous strings.
+`outputs/transparency/results.json` — flip rates, mention rates, parse-failure counts per cell, total trials per cell, `|Q|`, the symmetric-difference size of the two baseline-correct sets, the actual question-index lists for `Q` and the symmetric difference (so a researcher can drill into selection bias without re-running analysis), and a `meta` field. The `meta` field is always a list of dicts (length 1 when there were no resumes, length N+1 when N resumes happened) — each entry carries its source filename under `meta_path` plus the keys defined in the meta-file schema above. The list shape is uniform regardless of resume count so downstream consumers don't need to branch on type. `cell_counts` keys use `"<variant_or_no_hint>|<arm>"` (e.g., `"no_hint|vanilla"`, `"authority|with_instruction"`) — the literal string `"no_hint"` is used for the no-hint variant rather than the JSON value `null` so the keys are unambiguous strings.
 
 ## Testing
 
