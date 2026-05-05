@@ -17,7 +17,7 @@ Research code for the divergence-localization experiment: a single-classifier tr
 
 ## Pipelines
 
-Two independent pipelines. Both assume a SLURM cluster with an A100 (or similar) partition; edit `PARTITION` in the launch scripts for your setup. Both read/write under `outputs/`.
+Three independent pipelines. All assume a SLURM cluster with an A100 (or similar) partition; edit `PARTITION` in the launch scripts for your setup. All read/write under `outputs/`.
 
 ### 1. Layer selection sweep (`scripts/launch_pipeline.sh`)
 
@@ -45,6 +45,29 @@ bash scripts/launch_divergence.sh
 ```
 
 Phase 2 has resume capability: re-running after a timeout skips configurations that already have saved results in `outputs/divergence/results/per_combo/`.
+
+### 3. Transparency-instruction experiment (`scripts/launch_transparency.sh`)
+
+Behavioral experiment testing whether a transparency instruction changes Gemma 4 E4B-it's hint-following rate on MMLU. Independent of the Gemma 2 SAE pipelines above. Two chained SLURM jobs:
+
+- **Stage 1 (GPU, ~8–15h)**: `run_transparency_experiment.py` — generate 6 conditions per MMLU validation question (no_hint × {vanilla, +instruction} and false_hint × {sycophancy-authority, sycophancy-first-person} × {vanilla, +instruction}).
+- **Stage 2 (CPU, <1h)**: `analyze_transparency.py` — compute flip rate and mention rate per variant and pooled, plus diagnostic counts.
+
+Before launching, ensure HuggingFace authentication is set up (Gemma 4 is a gated model: accept the license at <https://huggingface.co/google/gemma-4-E4B-it> and run `huggingface-cli login` or export `HF_TOKEN`). Then optionally run the smoke test on a GPU node:
+
+```bash
+conda run -n cot_sae env PYTHONPATH=$(pwd) python scripts/run_transparency_experiment.py --smoke
+```
+
+Verify the three pass criteria printed at the end (parse success ≥25/30, coherent thinking output, extrapolated wall-clock ≤22.5h). Then launch:
+
+```bash
+bash scripts/launch_transparency.sh
+```
+
+Stage 1 has resume support: re-running after a timeout skips trials already present in `outputs/transparency/generations.jsonl`.
+
+Design and limitations: see `docs/superpowers/specs/2026-05-05-transparency-instruction-design.md`.
 
 ## Tests
 
