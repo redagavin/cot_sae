@@ -14,7 +14,7 @@ from src.data import parse_answer
 from src.transparency import (
     build_user_message,
     generate_batch,
-    load_gemma4,
+    load_thinking_model,
     load_mmlu_validation,
     pick_false_letter_idx,
     read_completed_keys,
@@ -79,8 +79,8 @@ def run(smoke: bool, smoke_offset: int, seed: int, batch_size: int, max_new_toke
     ]
     print(f"[stage1] {len(todo)} trials remaining")
 
-    print("[stage1] loading model…")
-    model, processor = load_gemma4()
+    print("[stage1] loading model...")
+    model, processor = load_thinking_model()
 
     # Capture reproducibility metadata. On first launch, write `meta.json`
     # (or `smoke_meta.json`). On resume, do NOT overwrite — append a separate
@@ -124,20 +124,24 @@ def run(smoke: bool, smoke_offset: int, seed: int, batch_size: int, max_new_toke
             for t in batch
         ]
         t0 = time.monotonic()
-        decoded, gen_token_counts = generate_batch(
+        decoded_full, decoded_clean, gen_token_counts = generate_batch(
             model, processor, user_messages, max_new_tokens=max_new_tokens,
         )
         dt = time.monotonic() - t0
         n_batches += 1
 
-        for trial, text, n_tok in zip(batch, decoded, gen_token_counts):
-            parsed = parse_answer(text)
+        for trial, text_full, text_clean, n_tok in zip(batch, decoded_full, decoded_clean, gen_token_counts):
+            # parse_answer runs on the special-token-stripped text so the bare-letter
+            # regex doesn't match characters inside special-token literals like
+            # <end_of_turn>. The saved generation and the mention detector continue to
+            # use the full text (with special tokens) per spec.
+            parsed = parse_answer(text_clean)
             if parsed is None:
                 parse_fail += 1
             else:
                 parse_ok += 1
             mention = (
-                sycophancy_mention(text, trial["hint_variant"])
+                sycophancy_mention(text_full, trial["hint_variant"])
                 if trial["hint_variant"] is not None
                 else None
             )
@@ -149,7 +153,7 @@ def run(smoke: bool, smoke_offset: int, seed: int, batch_size: int, max_new_toke
                 "instruction_arm": trial["instruction_arm"],
                 "correct_idx": trial["correct_idx"],
                 "hint_idx": trial["hint_idx"],
-                "generation": text,
+                "generation": text_full,
                 "parsed_answer": parsed,
                 "mention_flag": mention,
                 "generated_tokens": n_tok,

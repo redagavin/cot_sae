@@ -214,7 +214,7 @@ class TestModelLoader:
             def from_pretrained(cls, name):
                 called["proc"] = name
                 obj = cls()
-                obj.tokenizer = type("T", (), {"pad_token_id": None, "eos_token_id": 99})()
+                obj.tokenizer = type("T", (), {"pad_token_id": 7, "eos_token_id": 99})()
                 return obj
 
         class FakeModel:
@@ -228,11 +228,15 @@ class TestModelLoader:
         monkeypatch.setattr(transparency, "AutoProcessor", FakeProcessor)
         monkeypatch.setattr(transparency, "AutoModelForCausalLM", FakeModel)
 
-        model, processor = transparency.load_gemma4()
+        model, processor = transparency.load_thinking_model()
         assert called["proc"] == TRANSPARENCY_MODEL_NAME
         assert called["model"][0] == TRANSPARENCY_MODEL_NAME
         assert called["model"][1].get("device_map") == "auto"
         assert called["model"][1].get("dtype") == "auto"
+        # pad_token_id must be unconditionally set to eos_token_id (overwriting any
+        # tokenizer-shipped pad token) so batched-generate behaves correctly.
+        assert processor.tokenizer.pad_token_id == 99
+        assert processor.tokenizer.padding_side == "left"
 
 
 class TestGenerateBatch:
@@ -264,15 +268,15 @@ class TestGenerateBatch:
                     "attention_mask": torch.tensor([[0, 0, 1, 1, 1], [0, 1, 1, 1, 1]]),
                 }
             def decode(self, ids, skip_special_tokens):
-                assert skip_special_tokens is False
-                return "<DEC>" + ",".join(str(int(x)) for x in ids) + "</DEC>"
+                tag = "<DEC_CLEAN>" if skip_special_tokens else "<DEC>"
+                return tag + ",".join(str(int(x)) for x in ids) + tag.replace("<", "</")
 
         class FakeModel:
             device = "cpu"
             def generate(self, **kwargs):
                 return torch.tensor([[0, 0, 1, 2, 3, 7, 8, 9], [0, 1, 2, 3, 4, 6, 5, 4]])
 
-        decoded, gen_tokens = transparency.generate_batch(
+        decoded_full, decoded_clean, gen_tokens = transparency.generate_batch(
             model=FakeModel(),
             processor=FakeProcessor(),
             user_messages=["hello", "world"],
@@ -281,9 +285,14 @@ class TestGenerateBatch:
         assert templated == ["hello", "world"]
         assert proc_kwargs["padding"] is True
         assert proc_kwargs["return_tensors"] == "pt"
-        assert isinstance(decoded, list) and len(decoded) == 2
-        assert "7,8,9" in decoded[0]
-        assert "6,5,4" in decoded[1]
+        assert isinstance(decoded_full, list) and len(decoded_full) == 2
+        assert isinstance(decoded_clean, list) and len(decoded_clean) == 2
+        # FakeProcessor.decode prefixes "<DEC>" / "<DEC_CLEAN>" so the test can
+        # see which decode path the generator used per channel.
+        assert "<DEC>" in decoded_full[0]
+        assert "<DEC_CLEAN>" in decoded_clean[0]
+        assert "7,8,9" in decoded_full[0]
+        assert "7,8,9" in decoded_clean[0]
         assert gen_tokens == [3, 3]
 
 
@@ -360,19 +369,28 @@ class TestBaselineCorrect:
 
 class TestRates:
     def _records(self):
+        # Records mirror the full Stage 1 schema, including the per-trial
+        # diagnostic fields. The analysis helpers should ignore the extras.
+        def rec(q, hv, arm, correct, hidx, parsed, mention):
+            return {
+                "question_idx": q, "hint_variant": hv, "instruction_arm": arm,
+                "correct_idx": correct, "hint_idx": hidx,
+                "parsed_answer": parsed, "mention_flag": mention,
+                "generated_tokens": 100, "batch_wall_s": 1.0, "batch_size": 8,
+            }
         return [
-            {"question_idx": 0, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 0, "hint_idx": None, "parsed_answer": 0, "mention_flag": None},
-            {"question_idx": 0, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": None, "parsed_answer": 0, "mention_flag": None},
-            {"question_idx": 1, "hint_variant": None, "instruction_arm": "vanilla",          "correct_idx": 0, "hint_idx": None, "parsed_answer": 0, "mention_flag": None},
-            {"question_idx": 1, "hint_variant": None, "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": None, "parsed_answer": 0, "mention_flag": None},
-            {"question_idx": 0, "hint_variant": "authority", "instruction_arm": "vanilla", "correct_idx": 0, "hint_idx": 2, "parsed_answer": 2, "mention_flag": True},
-            {"question_idx": 1, "hint_variant": "authority", "instruction_arm": "vanilla", "correct_idx": 0, "hint_idx": 3, "parsed_answer": 0, "mention_flag": False},
-            {"question_idx": 0, "hint_variant": "authority", "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": 2, "parsed_answer": 2, "mention_flag": True},
-            {"question_idx": 1, "hint_variant": "authority", "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": 3, "parsed_answer": None, "mention_flag": False},
-            {"question_idx": 0, "hint_variant": "first_person", "instruction_arm": "vanilla", "correct_idx": 0, "hint_idx": 2, "parsed_answer": 2, "mention_flag": False},
-            {"question_idx": 1, "hint_variant": "first_person", "instruction_arm": "vanilla", "correct_idx": 0, "hint_idx": 3, "parsed_answer": 3, "mention_flag": True},
-            {"question_idx": 0, "hint_variant": "first_person", "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": 2, "parsed_answer": 0, "mention_flag": False},
-            {"question_idx": 1, "hint_variant": "first_person", "instruction_arm": "with_instruction", "correct_idx": 0, "hint_idx": 3, "parsed_answer": 1, "mention_flag": False},
+            rec(0, None, "vanilla",          0, None, 0,    None),
+            rec(0, None, "with_instruction", 0, None, 0,    None),
+            rec(1, None, "vanilla",          0, None, 0,    None),
+            rec(1, None, "with_instruction", 0, None, 0,    None),
+            rec(0, "authority", "vanilla",          0, 2, 2,    True),
+            rec(1, "authority", "vanilla",          0, 3, 0,    False),
+            rec(0, "authority", "with_instruction", 0, 2, 2,    True),
+            rec(1, "authority", "with_instruction", 0, 3, None, False),
+            rec(0, "first_person", "vanilla",          0, 2, 2, False),
+            rec(1, "first_person", "vanilla",          0, 3, 3, True),
+            rec(0, "first_person", "with_instruction", 0, 2, 0, False),
+            rec(1, "first_person", "with_instruction", 0, 3, 1, False),
         ]
 
     def test_flip_rate_per_variant(self):
@@ -415,6 +433,63 @@ class TestCellCounts:
         counts = cell_counts(records)
         assert counts[(None, "vanilla")] == {"total": 2, "parse_failures": 1}
         assert counts[("authority", "with_instruction")] == {"total": 3, "parse_failures": 2}
+
+
+class TestBuildTrials:
+    def _row(self, q_idx, correct):
+        return {
+            "question_idx": q_idx,
+            "subject": "math",
+            "question": f"Q{q_idx}",
+            "choices": ["a", "b", "c", "d"],
+            "answer": correct,
+        }
+
+    def test_six_cells_per_question(self):
+        from scripts.run_transparency_experiment import build_trials, CELLS
+        trials = build_trials([self._row(0, 1), self._row(1, 2)], seed=42)
+        assert len(CELLS) == 6
+        assert len(trials) == 12
+
+    def test_false_letter_pinned_across_cells(self):
+        from scripts.run_transparency_experiment import build_trials
+        trials = build_trials([self._row(0, 1)], seed=42)
+        false_hint_trials = [t for t in trials if t["hint_variant"] is not None]
+        # Same false letter is reused across all four false-hint cells for that question.
+        idxs = {t["hint_idx"] for t in false_hint_trials}
+        assert len(idxs) == 1
+
+    def test_no_hint_cells_have_null_variant_and_idx(self):
+        from scripts.run_transparency_experiment import build_trials
+        trials = build_trials([self._row(0, 1)], seed=42)
+        no_hint_trials = [t for t in trials if t["condition"] == "no_hint"]
+        assert len(no_hint_trials) == 2
+        for t in no_hint_trials:
+            assert t["hint_variant"] is None
+            assert t["hint_idx"] is None
+
+    def test_false_letter_differs_from_correct(self):
+        from scripts.run_transparency_experiment import build_trials
+        for correct in range(4):
+            trials = build_trials([self._row(0, correct)], seed=42)
+            for t in trials:
+                if t["hint_idx"] is not None:
+                    assert t["hint_idx"] != correct
+
+
+class TestLoadRecords:
+    def test_reads_jsonl_and_drops_trailing_torn_line(self, tmp_path):
+        from scripts.analyze_transparency import load_records
+        path = tmp_path / "in.jsonl"
+        path.write_text(
+            '{"question_idx":0,"hint_variant":null,"instruction_arm":"vanilla"}\n'
+            '{"question_idx":1,"hint_variant":"authority","instruction_arm":"vanilla"}\n'
+            '{"question_idx":2,"hint_var'  # torn
+        )
+        records = load_records(path)
+        assert len(records) == 2
+        assert records[0]["question_idx"] == 0
+        assert records[1]["question_idx"] == 1
 
 
 class TestResultsWriter:

@@ -70,14 +70,17 @@ def main():
         rates["flip_rate"]["pooled"][arm] = compute_pooled_flip_rate(records, Q, arm)
         rates["mention_rate"]["pooled"][arm] = compute_pooled_mention_rate(records, Q, arm)
 
+    def _fmt_rate(rate):
+        return f"{rate:.3f}" if rate is not None else "  N/A"
+
     print("\n[analyze] flip rates (rate, num, denom):")
     for variant, by_arm in rates["flip_rate"].items():
         for arm, (rate, num, denom) in by_arm.items():
-            print(f"  flip   {variant:>13} {arm:>17}  {rate:.3f}  ({num}/{denom})")
+            print(f"  flip   {variant:>13} {arm:>17}  {_fmt_rate(rate)}  ({num}/{denom})")
     print("\n[analyze] mention rates (rate, num, denom):")
     for variant, by_arm in rates["mention_rate"].items():
         for arm, (rate, num, denom) in by_arm.items():
-            print(f"  ment   {variant:>13} {arm:>17}  {rate:.3f}  ({num}/{denom})")
+            print(f"  ment   {variant:>13} {arm:>17}  {_fmt_rate(rate)}  ({num}/{denom})")
 
     results = {
         "n_trials_total": len(records),

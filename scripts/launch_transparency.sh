@@ -22,10 +22,16 @@ JOB1=$(sbatch --parsable \
     --time=14-00:00:00 \
     --mem=64G \
     --job-name=trans-generate \
-    --export=ALL,HF_TOKEN \
+    --export=ALL \
     --output=$WORKDIR/outputs/transparency/logs/stage1_%j.log \
     --error=$WORKDIR/outputs/transparency/logs/stage1_%j.err \
-    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR HF_TOKEN=\$HF_TOKEN python scripts/run_transparency_experiment.py")
+    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR python scripts/run_transparency_experiment.py")
+# `--export=ALL` propagates HF_TOKEN if it's set in the submitting shell. If it
+# isn't, huggingface_hub falls back to the cached token at ~/.cache/huggingface/token
+# (shared $HOME on this cluster). We deliberately do NOT inject `HF_TOKEN=$HF_TOKEN`
+# into the wrap: an unset HF_TOKEN would then be passed as the empty string, which
+# huggingface_hub treats as "set" and uses preferentially over the cached token,
+# causing silent auth failure on the gated Gemma model.
 
 echo "Stage 1 (generation): Job $JOB1"
 
