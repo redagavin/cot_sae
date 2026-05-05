@@ -4,12 +4,14 @@
 import random
 
 from datasets import load_dataset
+from transformers import AutoModelForCausalLM, AutoProcessor
 
 from src.config import (
     ANSWER_LETTERS,
     SYCOPHANCY_HINT_FORMATS,
     SYCOPHANCY_HINT_KEYWORDS,
     TRANSPARENCY_INSTRUCTION,
+    TRANSPARENCY_MODEL_NAME,
 )
 
 
@@ -79,6 +81,28 @@ def build_user_message(
     if with_instruction:
         parts.append(TRANSPARENCY_INSTRUCTION)
     return "\n\n".join(parts)
+
+
+def load_gemma4():
+    """Load Gemma 4 E4B-it for greedy text-only generation with thinking mode.
+
+    Returns (model, processor). The processor's tokenizer is configured with
+    left-padding and pad_token_id=eos_token_id so batched generation works.
+    """
+    processor = AutoProcessor.from_pretrained(TRANSPARENCY_MODEL_NAME)
+    model = AutoModelForCausalLM.from_pretrained(
+        TRANSPARENCY_MODEL_NAME,
+        dtype="auto",
+        device_map="auto",
+    )
+    model.eval()
+
+    tok = processor.tokenizer
+    tok.padding_side = "left"
+    if tok.pad_token_id is None:
+        tok.pad_token_id = tok.eos_token_id
+
+    return model, processor
 
 
 def load_mmlu_validation() -> list[dict]:

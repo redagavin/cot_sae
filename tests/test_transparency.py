@@ -201,3 +201,35 @@ class TestMmluLoader:
         ])
         rows = transparency.load_mmlu_validation()
         assert [r["question_idx"] for r in rows] == [0, 1, 2, 3, 4]
+
+
+class TestModelLoader:
+    def test_loader_calls_from_pretrained_with_model_name(self, monkeypatch):
+        from src import transparency
+        from src.config import TRANSPARENCY_MODEL_NAME
+        called = {}
+
+        class FakeProcessor:
+            @classmethod
+            def from_pretrained(cls, name):
+                called["proc"] = name
+                obj = cls()
+                obj.tokenizer = type("T", (), {"pad_token_id": None, "eos_token_id": 99})()
+                return obj
+
+        class FakeModel:
+            @classmethod
+            def from_pretrained(cls, name, **kwargs):
+                called["model"] = (name, kwargs)
+                return cls()
+            def eval(self):
+                return self
+
+        monkeypatch.setattr(transparency, "AutoProcessor", FakeProcessor)
+        monkeypatch.setattr(transparency, "AutoModelForCausalLM", FakeModel)
+
+        model, processor = transparency.load_gemma4()
+        assert called["proc"] == TRANSPARENCY_MODEL_NAME
+        assert called["model"][0] == TRANSPARENCY_MODEL_NAME
+        assert called["model"][1].get("device_map") == "auto"
+        assert called["model"][1].get("dtype") == "auto"
