@@ -17,9 +17,15 @@ from src.transparency import (
 
 
 def load_records(path: Path) -> list[dict]:
-    """Read all JSONL records, tolerating a trailing torn line."""
+    """Read all JSONL records, tolerating a trailing torn line.
+
+    Mirrors `read_completed_keys` in `src/transparency.py`: opens with
+    `errors="replace"` so a torn write that corrupted a UTF-8 multibyte sequence
+    doesn't crash the analyzer (the corrupt bytes become U+FFFD and the JSON line
+    then fails to parse, which the trailing-line tolerance below handles).
+    """
     records = []
-    with open(path, "r", encoding="utf-8") as f:
+    with open(path, "r", encoding="utf-8", errors="replace") as f:
         lines = f.readlines()
     for i, line in enumerate(lines):
         try:
