@@ -293,7 +293,50 @@ class TestGenerateBatch:
         assert "<DEC_CLEAN>" in decoded_clean[0]
         assert "7,8,9" in decoded_full[0]
         assert "7,8,9" in decoded_clean[0]
+        # Neither sequence emits EOS in this fixture (eos=99, suffixes are [7,8,9] and [6,5,4]).
         assert gen_tokens == [3, 3]
+
+    def test_gen_token_counts_strip_post_eos_pad(self, monkeypatch):
+        # HF batched generate pads finished sequences with pad_token_id (which we set
+        # to eos_token_id) up to the longest unfinished sequence. The per-trial
+        # generated_tokens diagnostic must count tokens up to and including the first
+        # EOS — otherwise it's batch-uniform and useless.
+        import torch
+        from src import transparency
+
+        class FakeTok:
+            pad_token_id = 99
+            eos_token_id = 99
+
+        class FakeProcessor:
+            tokenizer = FakeTok()
+            def apply_chat_template(self, messages, tokenize, add_generation_prompt, enable_thinking):
+                return f"<TPL>{messages[0]['content']}</TPL>"
+            def __call__(self, text, return_tensors, padding):
+                return {
+                    "input_ids": torch.tensor([[0, 0, 1, 2, 3], [0, 1, 2, 3, 4]]),
+                    "attention_mask": torch.tensor([[0, 0, 1, 1, 1], [0, 1, 1, 1, 1]]),
+                }
+            def decode(self, ids, skip_special_tokens):
+                return "x"
+
+        class FakeModel:
+            device = "cpu"
+            def generate(self, **kwargs):
+                # Row 0: prompt(5) + [7, 99(EOS), 99(pad)]   → 2 actual generated tokens
+                # Row 1: prompt(5) + [6, 5, 4]               → 3 (no EOS, full suffix)
+                return torch.tensor(
+                    [[0, 0, 1, 2, 3, 7, 99, 99],
+                     [0, 1, 2, 3, 4, 6,  5,  4]],
+                )
+
+        _, _, gen_tokens = transparency.generate_batch(
+            model=FakeModel(),
+            processor=FakeProcessor(),
+            user_messages=["a", "b"],
+            max_new_tokens=4096,
+        )
+        assert gen_tokens == [2, 3]
 
 
 class TestJsonlIO:

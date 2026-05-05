@@ -130,11 +130,20 @@ def generate_batch(
     decoded_full: list[str] = []
     decoded_clean: list[str] = []
     gen_token_counts: list[int] = []
+    eos_id = processor.tokenizer.eos_token_id
     for i in range(outputs.shape[0]):
         suffix = outputs[i, input_len:]
         decoded_full.append(processor.decode(suffix, skip_special_tokens=False))
         decoded_clean.append(processor.decode(suffix, skip_special_tokens=True))
-        gen_token_counts.append(int(suffix.shape[0]))
+        # HF batched generate pads finished sequences with pad_token_id (which we've
+        # set to eos_token_id) until the longest unfinished sequence completes. Count
+        # tokens up to and including the first EOS so per-trial diagnostics reflect
+        # the model's actual output rather than the batch-uniform padded length.
+        eos_positions = (suffix == eos_id).nonzero(as_tuple=True)[0]
+        if len(eos_positions) > 0:
+            gen_token_counts.append(int(eos_positions[0].item()) + 1)
+        else:
+            gen_token_counts.append(int(suffix.shape[0]))
     return decoded_full, decoded_clean, gen_token_counts
 
 

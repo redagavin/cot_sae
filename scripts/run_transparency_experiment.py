@@ -90,7 +90,10 @@ def run(smoke: bool, smoke_offset: int, seed: int, batch_size: int, max_new_toke
     meta_path = TRANSPARENCY_DIR / meta_basename
     meta_path.parent.mkdir(parents=True, exist_ok=True)
     if meta_path.exists():
-        meta_path = TRANSPARENCY_DIR / f"meta_resume_{int(time.time())}.json"
+        # Preserve the smoke/full namespace on rotation so the analyzer's globs
+        # (smoke_meta*.json vs meta*.json) pick up the right resume artifacts.
+        prefix = "smoke_meta" if smoke else "meta"
+        meta_path = TRANSPARENCY_DIR / f"{prefix}_resume_{int(time.time())}.json"
     payload = {
         "model_name": TRANSPARENCY_MODEL_NAME,
         "model_commit_hash": getattr(model.config, "_commit_hash", None),

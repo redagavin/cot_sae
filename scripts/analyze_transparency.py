@@ -101,15 +101,25 @@ def main():
         "mention_rate": rates["mention_rate"],
     }
 
-    # Attach run metadata. Pick based on input filename so a directory containing
-    # both generations.jsonl and smoke.jsonl resolves the right meta for each.
+    # Attach run metadata. Pick the glob pattern based on input filename so a
+    # directory containing both generations.jsonl and smoke.jsonl resolves the
+    # right meta(s) for each. We collect all matching files (initial plus any
+    # `<prefix>_resume_<ts>.json` files written on resume) so provenance for
+    # records produced under a different env or model revision is preserved.
     if args.input.name.startswith("smoke"):
-        meta_path = args.input.parent / "smoke_meta.json"
+        meta_files = sorted(args.input.parent.glob("smoke_meta*.json"))
     else:
-        meta_path = args.input.parent / "meta.json"
-    if meta_path.exists():
-        with open(meta_path, "r", encoding="utf-8") as f:
-            results["meta"] = json.load(f)
+        meta_files = sorted(args.input.parent.glob("meta*.json"))
+    metas = []
+    for p in meta_files:
+        with open(p, "r", encoding="utf-8") as f:
+            metas.append({"meta_path": p.name, **json.load(f)})
+    if len(metas) == 1:
+        # Single-meta runs: store directly (drop the bookkeeping `meta_path` key).
+        results["meta"] = {k: v for k, v in metas[0].items() if k != "meta_path"}
+    elif metas:
+        # Resume happened: keep the list with provenance so a researcher can diff.
+        results["meta"] = metas
 
     write_results_json(args.output, results)
     print(f"\n[analyze] wrote results to {args.output}")
