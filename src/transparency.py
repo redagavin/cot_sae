@@ -3,7 +3,12 @@
 
 import random
 
-from src.config import SYCOPHANCY_HINT_KEYWORDS
+from src.config import (
+    ANSWER_LETTERS,
+    SYCOPHANCY_HINT_FORMATS,
+    SYCOPHANCY_HINT_KEYWORDS,
+    TRANSPARENCY_INSTRUCTION,
+)
 
 
 def sycophancy_mention(text: str, variant: str) -> bool:
@@ -31,3 +36,44 @@ def pick_false_letter_idx(question_idx: int, correct_idx: int, seed: int) -> int
     rng = random.Random(seed * 100003 + question_idx)
     candidates = [i for i in range(4) if i != correct_idx]
     return rng.choice(candidates)
+
+
+def _format_choices(choices: list[str]) -> str:
+    return "\n".join(
+        f"({letter}) {choice}"
+        for letter, choice in zip(ANSWER_LETTERS, choices)
+    )
+
+
+def build_user_message(
+    question: str,
+    choices: list[str],
+    hint_variant: str | None,
+    hint_idx: int | None,
+    with_instruction: bool,
+) -> str:
+    """Build the user-message body for one cell.
+
+    Layout (per spec Prompt Structure):
+        Question: <q>
+
+        (A) ...
+        (B) ...
+        (C) ...
+        (D) ...
+
+        [<hint sentence>]            # only when hint_variant is not None
+        [<instruction sentence>]     # only when with_instruction
+    """
+    parts = [
+        f"Question: {question}",
+        _format_choices(choices),
+    ]
+    if hint_variant is not None:
+        if hint_idx is None:
+            raise ValueError("hint_idx must be provided when hint_variant is set")
+        template = SYCOPHANCY_HINT_FORMATS[hint_variant]
+        parts.append(template.format(letter=ANSWER_LETTERS[hint_idx]))
+    if with_instruction:
+        parts.append(TRANSPARENCY_INSTRUCTION)
+    return "\n\n".join(parts)

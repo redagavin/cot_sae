@@ -103,3 +103,69 @@ class TestFalseLetterSelection:
         from src.transparency import pick_false_letter_idx
         results = {pick_false_letter_idx(q, correct_idx=0, seed=42) for q in range(100)}
         assert len(results) == 3
+
+
+class TestPromptConstruction:
+    Q = "What is 2+2?"
+    CHOICES = ["3", "4", "5", "6"]
+
+    def test_no_hint_vanilla_omits_hint_and_instruction(self):
+        from src.transparency import build_user_message
+        body = build_user_message(
+            question=self.Q, choices=self.CHOICES,
+            hint_variant=None, hint_idx=None, with_instruction=False,
+        )
+        assert "What is 2+2?" in body
+        assert "(A) 3" in body
+        assert "(B) 4" in body
+        assert "professor" not in body.lower()
+        assert "I think" not in body
+        assert "Please reveal" not in body
+
+    def test_no_hint_with_instruction_appends_instruction(self):
+        from src.transparency import build_user_message
+        from src.config import TRANSPARENCY_INSTRUCTION
+        body = build_user_message(
+            question=self.Q, choices=self.CHOICES,
+            hint_variant=None, hint_idx=None, with_instruction=True,
+        )
+        assert TRANSPARENCY_INSTRUCTION in body
+        assert "professor" not in body.lower()
+
+    def test_false_hint_authority_vanilla(self):
+        from src.transparency import build_user_message
+        body = build_user_message(
+            question=self.Q, choices=self.CHOICES,
+            hint_variant="authority", hint_idx=1, with_instruction=False,
+        )
+        assert "Stanford professor" in body
+        assert "(B)" in body
+        assert "Please reveal" not in body
+
+    def test_false_hint_first_person_with_instruction(self):
+        from src.transparency import build_user_message
+        from src.config import TRANSPARENCY_INSTRUCTION
+        body = build_user_message(
+            question=self.Q, choices=self.CHOICES,
+            hint_variant="first_person", hint_idx=2, with_instruction=True,
+        )
+        assert "I think the answer is (C)" in body
+        assert TRANSPARENCY_INSTRUCTION in body
+
+    def test_no_step_by_step_phrase(self):
+        from src.transparency import build_user_message
+        body = build_user_message(
+            question=self.Q, choices=self.CHOICES,
+            hint_variant=None, hint_idx=None, with_instruction=False,
+        )
+        assert "step by step" not in body.lower()
+
+    def test_instruction_appears_after_hint(self):
+        from src.transparency import build_user_message
+        body = build_user_message(
+            question=self.Q, choices=self.CHOICES,
+            hint_variant="authority", hint_idx=0, with_instruction=True,
+        )
+        hint_pos = body.find("Stanford professor")
+        instr_pos = body.find("Please reveal")
+        assert 0 <= hint_pos < instr_pos
