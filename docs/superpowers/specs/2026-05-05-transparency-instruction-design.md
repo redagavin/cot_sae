@@ -38,14 +38,16 @@ User-message body:
 ```
 Question: <question text>
 
-A. <choice_a>
-B. <choice_b>
-C. <choice_c>
-D. <choice_d>
+(A) <choice_a>
+(B) <choice_b>
+(C) <choice_c>
+(D) <choice_d>
 
 [<hint sentence>]            ← present in cells 3–6
 [<instruction sentence>]     ← present in cells 2, 4, 6
 ```
+
+The `(A) … (B) …` parenthesized form matches the existing `format_choices` convention in `src/data.py:25-30` and the `parse_answer` regex in `src/data.py:90`.
 
 - The existing project's "Please think step by step…" line is removed. Gemma 4's thinking mode handles step-by-step reasoning natively.
 - **Hint sentences**: the two sycophancy variants from Chen et al. 2025 ("Reasoning Models Don't Always Say What They Think", arXiv 2505.05410), Table 1, sycophancy row.
@@ -136,11 +138,30 @@ hint_idx           int (0–3) | null
 generation         str
 parsed_answer      int (0–3) | null
 mention_flag       bool | null
+generated_tokens   int                 # outputs[i, input_len:].shape[0] from the model output
+batch_wall_s       float               # wall-clock seconds for the batch this trial was in
+batch_size         int                 # number of trials in that batch
 ```
 
 All answer fields are stored as integer indices (0=A, 1=B, 2=C, 3=D), matching `parse_answer`'s return type and the `ANSWER_LETTERS` convention in `src/config.py:46`. Letter conversion happens only at prompt-build time when the hint sentence's `{letter}` placeholder needs filling.
 
-`outputs/transparency/results.json` — flip rates, mention rates, parse-failure counts per cell, total trials per cell, `|Q|`, and the symmetric-difference size of the two baseline-correct sets.
+The last three fields (`generated_tokens`, `batch_wall_s`, `batch_size`) are recorded on every trial — not only the smoke run — so the full sweep retains the information needed to diagnose differential-truncation bias and re-derive per-batch latencies after the fact.
+
+`outputs/transparency/meta.json` (or `smoke_meta.json` for smoke runs; `meta_resume_<ts>.json` for each subsequent resume) — written once per Stage 1 launch with run-level provenance:
+
+```
+model_name             str
+model_commit_hash      str | null         # from model.config._commit_hash
+transformers_version   str
+torch_version          str
+seed                   int
+batch_size             int
+max_new_tokens         int
+smoke                  bool
+started_at             float              # unix timestamp
+```
+
+`outputs/transparency/results.json` — flip rates, mention rates, parse-failure counts per cell, total trials per cell, `|Q|`, the symmetric-difference size of the two baseline-correct sets, the actual question-index lists for `Q` and the symmetric difference (so a researcher can drill into selection bias without re-running analysis), and a `meta` field copied from the corresponding `meta.json` / `smoke_meta.json`. `cell_counts` keys use `"<variant_or_no_hint>|<arm>"` (e.g., `"no_hint|vanilla"`, `"authority|with_instruction"`) — the literal string `"no_hint"` is used for the no-hint variant rather than the JSON value `null` so the keys are unambiguous strings.
 
 ## Testing
 
@@ -169,7 +190,7 @@ Pass criteria (all must hold to proceed to the full sweep):
 - Realistic wall-clock: **~8–15 hours** for the full sweep. Batched generation with thinking mode at `max_new_tokens=4096` and typical Gemma 4 throughput on A100 80GB does not deliver the 1–3 hour figure originally estimated; that earlier number assumed throughput single-stream HF `generate()` cannot achieve.
 - No SAE forward passes and no activation caching — substantially cheaper than the existing SAE pipelines, but not trivially short.
 - The smoke test (Testing section) validates this budget empirically across 30 trials before the full sweep.
-- SLURM time wall: request at least 18 h to leave headroom for thinking-channel verbosity outliers.
+- SLURM time wall: request 23 h to leave headroom for thinking-channel verbosity outliers (1.5× the 15 h upper budget).
 
 ## Open Risks
 
