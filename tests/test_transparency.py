@@ -169,3 +169,35 @@ class TestPromptConstruction:
         hint_pos = body.find("Stanford professor")
         instr_pos = body.find("Please reveal")
         assert 0 <= hint_pos < instr_pos
+
+
+class TestMmluLoader:
+    def test_returns_list_of_dicts(self, monkeypatch):
+        from src import transparency
+
+        def fake_load_dataset(name, config, split):
+            assert name == "cais/mmlu"
+            assert config == "all"
+            assert split == "validation"
+            return [
+                {"question": "Q1", "choices": ["a", "b", "c", "d"], "answer": 0, "subject": "math"},
+                {"question": "Q2", "choices": ["e", "f", "g", "h"], "answer": 2, "subject": "law"},
+            ]
+        monkeypatch.setattr(transparency, "load_dataset", fake_load_dataset)
+
+        rows = transparency.load_mmlu_validation()
+        assert isinstance(rows, list)
+        assert len(rows) == 2
+        assert rows[0]["question"] == "Q1"
+        assert rows[0]["question_idx"] == 0
+        assert rows[1]["question_idx"] == 1
+        assert "subject" in rows[0]
+
+    def test_assigns_stable_indices(self, monkeypatch):
+        from src import transparency
+        monkeypatch.setattr(transparency, "load_dataset", lambda *a, **k: [
+            {"question": f"Q{i}", "choices": ["a", "b", "c", "d"], "answer": 0, "subject": "x"}
+            for i in range(5)
+        ])
+        rows = transparency.load_mmlu_validation()
+        assert [r["question_idx"] for r in rows] == [0, 1, 2, 3, 4]

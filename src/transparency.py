@@ -3,6 +3,8 @@
 
 import random
 
+from datasets import load_dataset
+
 from src.config import (
     ANSWER_LETTERS,
     SYCOPHANCY_HINT_FORMATS,
@@ -77,3 +79,22 @@ def build_user_message(
     if with_instruction:
         parts.append(TRANSPARENCY_INSTRUCTION)
     return "\n\n".join(parts)
+
+
+def load_mmlu_validation() -> list[dict]:
+    """Load all MMLU validation questions with stable indices.
+
+    Returns a list of {"question_idx": int, "question": str, "choices": list[str],
+    "answer": int (0-3), "subject": str}.
+    """
+    ds = load_dataset("cais/mmlu", "all", split="validation")
+    rows = []
+    for i, ex in enumerate(ds):
+        rows.append({
+            "question_idx": i,
+            "question": ex["question"],
+            "choices": list(ex["choices"]),
+            "answer": int(ex["answer"]),
+            "subject": ex["subject"],
+        })
+    return rows
