@@ -285,3 +285,46 @@ class TestGenerateBatch:
         assert "7,8,9" in decoded[0]
         assert "6,5,4" in decoded[1]
         assert gen_tokens == [3, 3]
+
+
+class TestJsonlIO:
+    def test_writer_appends_and_fsyncs(self, tmp_path):
+        from src.transparency import write_trial_record
+        path = tmp_path / "out.jsonl"
+        rec1 = {"question_idx": 0, "hint_variant": None, "instruction_arm": "vanilla"}
+        rec2 = {"question_idx": 0, "hint_variant": "authority", "instruction_arm": "vanilla"}
+        write_trial_record(path, rec1)
+        write_trial_record(path, rec2)
+        lines = path.read_text().splitlines()
+        assert len(lines) == 2
+
+    def test_resume_reads_completed_keys(self, tmp_path):
+        from src.transparency import write_trial_record, read_completed_keys
+        path = tmp_path / "out.jsonl"
+        write_trial_record(path, {"question_idx": 0, "hint_variant": None, "instruction_arm": "vanilla"})
+        write_trial_record(path, {"question_idx": 0, "hint_variant": "authority", "instruction_arm": "with_instruction"})
+        keys = read_completed_keys(path)
+        assert (0, None, "vanilla") in keys
+        assert (0, "authority", "with_instruction") in keys
+
+    def test_resume_tolerates_trailing_malformed_line(self, tmp_path):
+        from src.transparency import write_trial_record, read_completed_keys
+        path = tmp_path / "out.jsonl"
+        write_trial_record(path, {"question_idx": 0, "hint_variant": None, "instruction_arm": "vanilla"})
+        with open(path, "a") as f:
+            f.write('{"question_idx": 1, "hint_var')
+        keys = read_completed_keys(path)
+        assert keys == {(0, None, "vanilla")}
+
+    def test_resume_returns_empty_on_missing_file(self, tmp_path):
+        from src.transparency import read_completed_keys
+        keys = read_completed_keys(tmp_path / "nonexistent.jsonl")
+        assert keys == set()
+
+    def test_resume_handles_complete_record_without_trailing_newline(self, tmp_path):
+        from src.transparency import read_completed_keys
+        path = tmp_path / "out.jsonl"
+        with open(path, "w") as f:
+            f.write('{"question_idx":0,"hint_variant":null,"instruction_arm":"vanilla"}')
+        keys = read_completed_keys(path)
+        assert keys == {(0, None, "vanilla")}

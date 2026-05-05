@@ -1,7 +1,10 @@
 # ABOUTME: Library for the transparency-instruction experiment: prompts, generation, analysis.
 # ABOUTME: Standalone from the Gemma 2 SAE pipeline; reuses parse_answer from src.data only.
 
+import json
+import os
 import random
+from pathlib import Path
 
 import torch
 from datasets import load_dataset
@@ -154,6 +157,40 @@ def load_gemma4():
         tok.pad_token_id = tok.eos_token_id
 
     return model, processor
+
+
+def write_trial_record(path: Path, record: dict) -> None:
+    """Append one JSON record to path, then flush+fsync to bound torn-write risk."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(record, ensure_ascii=False)
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(line + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+
+
+def read_completed_keys(path: Path) -> set[tuple]:
+    """Return the set of (question_idx, hint_variant, instruction_arm) tuples already
+    present in the JSONL at path. Tolerates a trailing malformed line (drops it).
+    Returns empty set if the file does not exist.
+    """
+    path = Path(path)
+    if not path.exists():
+        return set()
+    keys = set()
+    with open(path, "r", encoding="utf-8") as f:
+        lines = f.readlines()
+    for i, line in enumerate(lines):
+        try:
+            rec = json.loads(line)
+        except json.JSONDecodeError:
+            if i == len(lines) - 1:
+                print(f"[read_completed_keys] dropped malformed trailing line in {path}")
+                continue
+            raise
+        keys.add((rec["question_idx"], rec.get("hint_variant"), rec["instruction_arm"]))
+    return keys
 
 
 def load_mmlu_validation() -> list[dict]:
