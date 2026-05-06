@@ -4,7 +4,7 @@
 
 set -euo pipefail
 
-PARTITION_GPU="177huntington"
+PARTITION_GPU="gpu"
 PARTITION_CPU="177huntington"
 CONDA_ENV="cot_sae"
 WORKDIR="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,7 +19,7 @@ echo ""
 JOB1=$(sbatch --parsable \
     --partition=$PARTITION_GPU \
     --gres=gpu:a100:1 \
-    --time=14-00:00:00 \
+    --time=08:00:00 \
     --mem=64G \
     --job-name=trans-generate \
     --export=ALL \
