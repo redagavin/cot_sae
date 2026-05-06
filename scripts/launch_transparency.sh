@@ -5,7 +5,7 @@
 set -euo pipefail
 
 PARTITION_GPU="gpu"
-PARTITION_CPU="177huntington"
+PARTITION_CPU="short"
 CONDA_ENV="cot_sae"
 WORKDIR="$(cd "$(dirname "$0")/.." && pwd)"
 
