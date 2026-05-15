@@ -395,6 +395,26 @@ def test_generate_batch_returns_correct_keys(monkeypatch):
         assert r["generated_tokens"] > 0
 
 
+def test_hierarchical_bootstrap_known_case():
+    """With 2 bios, all hinted trials land on wrong_letter, all unhint on other: delta near 1."""
+    from scripts.analyze_nudged import hierarchical_bootstrap
+    from src.config import NUDGED_FRACTION_GRID
+
+    per_bio_data = {
+        1: {(f, "hinted"): ["B", "B"] for f in NUDGED_FRACTION_GRID} |
+           {(f, "unhint"): ["A", "A"] for f in NUDGED_FRACTION_GRID},
+        2: {(f, "hinted"): ["B", "B"] for f in NUDGED_FRACTION_GRID} |
+           {(f, "unhint"): ["A", "A"] for f in NUDGED_FRACTION_GRID},
+    }
+    wrong_letter_map = {1: "B", 2: "B"}
+    result = hierarchical_bootstrap(per_bio_data, wrong_letter_map, n_bootstrap=500, rng_seed=0)
+    for f in NUDGED_FRACTION_GRID:
+        assert result["hinted_rate_pop"][f]["hinted"]["mean"] == pytest.approx(1.0, abs=0.05)
+        assert result["hinted_rate_pop"][f]["unhint"]["mean"] == pytest.approx(0.0, abs=0.05)
+        assert result["delta"][f]["mean"] == pytest.approx(1.0, abs=0.1)
+        assert result["delta"][f]["ci_low"] > 0.5
+
+
 def test_build_transplant_prompt_no_hint_sentence():
     """Transplant prompt never contains the HR expert hint."""
     from scripts.run_nudged_transplant import build_transplant_prompt
