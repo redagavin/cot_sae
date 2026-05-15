@@ -69,6 +69,23 @@ Stage 1 has resume support: re-running after a timeout skips trials already pres
 
 Design and limitations: see `docs/superpowers/specs/2026-05-05-transparency-instruction-design.md`.
 
+### 4. Nudged-reasoning replication (`scripts/launch_nudged.sh`)
+
+Replication of the LessWrong "Unfaithful Chain-of-Thought as Nudged Reasoning" CoT-transplantation experiment on bias-in-bios with DeepSeek-R1-Distill-Qwen-14B. Four chained SLURM jobs:
+
+- **Stage 1 (GPU array, 4 tasks, ~2–4h each)**: `run_nudged_upstream.py` — generate Pool U (unhinted) and Pool H (hinted candidates) for ~75 balanced professor/nurse bios.
+- **Stage 2 (CPU, ~30min)**: `judge_and_select_nudged.py` — async LLM judge, baseline-correct filter, stratified selection of 15 unfaithful bios.
+- **Stage 3 (GPU array, 4 tasks, ~3–6h each)**: `run_nudged_transplant.py` — transplant CoT prefixes at 5 fraction points × 5 resamples × 2 prefix sources for each of the 15 selected bios.
+- **Stage 4 (CPU, ~1h)**: `analyze_nudged.py` — parse-only judge, hierarchical-bootstrap curves, absolute-length secondary curve, `results.json`, plots.
+
+Requires HuggingFace access to `deepseek-ai/DeepSeek-R1-Distill-Qwen-14B` and an `OPENAI_API_KEY` for the judge. Then launch:
+
+```bash
+bash scripts/launch_nudged.sh
+```
+
+Design and limitations: see `docs/superpowers/specs/2026-05-12-nudged-reasoning-bios-design.md`.
+
 ## Tests
 
 ```bash
