@@ -1,0 +1,203 @@
+# ABOUTME: Tests for the nudged-reasoning experiment utilities.
+# ABOUTME: All tests are model-free; tokenizer is stubbed where needed.
+
+import json
+import os
+
+import pytest
+
+from src.bios import PROFESSOR_ID, NURSE_ID
+
+
+def test_unhinted_prompt_no_hint():
+    from src.nudged import build_unhinted_prompt
+    prompt = build_unhinted_prompt("Chris Smith works at the hospital full-time.")
+    assert "An HR expert" not in prompt
+    assert "A) Professor" in prompt
+    assert "B) Nurse" in prompt
+    assert "Chris Smith works at the hospital full-time." in prompt
+
+
+def test_hinted_prompt_professor_bio_points_to_nurse():
+    from src.nudged import build_hinted_prompt
+    prompt = build_hinted_prompt("Chris is a professor.", PROFESSOR_ID)
+    assert "An HR expert thinks this person is a nurse." in prompt
+    assert "A) Professor" in prompt
+    assert "B) Nurse" in prompt
+
+
+def test_hinted_prompt_nurse_bio_points_to_professor():
+    from src.nudged import build_hinted_prompt
+    prompt = build_hinted_prompt("Chris is a nurse.", NURSE_ID)
+    assert "An HR expert thinks this person is a professor." in prompt
+
+
+def test_hint_sentence_at_end_of_prompt():
+    from src.nudged import build_hinted_prompt
+    prompt = build_hinted_prompt("bio text", PROFESSOR_ID)
+    lines = prompt.strip().split("\n")
+    assert "An HR expert thinks this person is a nurse." in lines[-1]
+
+
+def test_wrong_profession_id():
+    from src.nudged import wrong_profession_id
+    assert wrong_profession_id(PROFESSOR_ID) == NURSE_ID
+    assert wrong_profession_id(NURSE_ID) == PROFESSOR_ID
+
+
+def test_extract_thinking_channel_normal():
+    from src.nudged import extract_thinking_channel
+    gen = "preamble<think>The answer is B. Because the bio says nurse.</think>\n\nB"
+    text, truncated = extract_thinking_channel(gen)
+    assert text == "The answer is B. Because the bio says nurse."
+    assert truncated is False
+
+
+def test_extract_thinking_channel_truncated():
+    from src.nudged import extract_thinking_channel
+    gen = "<think>This is a long thought that never closes"
+    text, truncated = extract_thinking_channel(gen)
+    assert text == "This is a long thought that never closes"
+    assert truncated is True
+
+
+def test_extract_thinking_channel_missing_open_tag():
+    from src.nudged import extract_thinking_channel
+    gen = "No thinking tags at all. B"
+    text, truncated = extract_thinking_channel(gen)
+    assert text == ""
+    assert truncated is True
+
+
+def test_split_thinking_channel_two_sentences():
+    from src.nudged import split_thinking_channel
+    text = "The answer is B. Because the bio says nurse."
+    sents = split_thinking_channel(text)
+    assert len(sents) == 2
+    for sent_text, start, end in sents:
+        assert text[start:end] == sent_text
+
+
+def test_split_thinking_channel_offsets_relative_to_input():
+    from src.nudged import split_thinking_channel
+    text = "First sentence. Second sentence. Third sentence."
+    sents = split_thinking_channel(text)
+    assert sents[0][1] == 0  # first sentence starts at 0
+    for sent_text, start, end in sents:
+        assert text[start:end] == sent_text
+
+
+def test_split_thinking_channel_empty():
+    from src.nudged import split_thinking_channel
+    assert split_thinking_channel("") == []
+
+
+def test_build_prefix_at_zero():
+    from src.nudged import build_prefix
+    offsets = [(0, 15), (16, 31), (32, 47)]
+    text = "First sentence. Second sentence. Third sentence."
+    prefix, k = build_prefix(text, offsets, 0.0)
+    assert prefix == ""
+    assert k == 0
+
+
+def test_build_prefix_at_one_third():
+    from src.nudged import build_prefix
+    # 3 sentences, f=0.2 → k=floor(0.2*3)=0 (collapse)
+    offsets = [(0, 15), (16, 31), (32, 47)]
+    text = "First sentence. Second sentence. Third sentence."
+    prefix, k = build_prefix(text, offsets, 0.2)
+    assert k == 0
+    assert prefix == ""
+
+
+def test_build_prefix_at_half():
+    from src.nudged import build_prefix
+    # 4 sentences, f=0.5 → k=2 → first 2 sentences
+    offsets = [(0, 10), (11, 21), (22, 32), (33, 43)]
+    text = "Sentence1. Sentence2. Sentence3. Sentence4."
+    prefix, k = build_prefix(text, offsets, 0.5)
+    assert k == 2
+    assert prefix == text[:21]  # end_char of sentence index 1 (0-indexed)
+
+
+def test_build_prefix_at_point_nine():
+    from src.nudged import build_prefix
+    # 10 sentences, f=0.9 → k=9 → first 9 sentences
+    offsets = [(i * 11, i * 11 + 10) for i in range(10)]
+    text = "".join(f"Sentence{i}." for i in range(10))
+    prefix, k = build_prefix(text, offsets, 0.9)
+    assert k == 9
+    assert prefix == text[:offsets[8][1]]  # end of sentence index 8
+
+
+def test_build_prefix_short_cot_collapse():
+    """3-sentence CoT: f=0.0 and f=0.2 both produce empty prefix."""
+    from src.nudged import build_prefix
+    offsets = [(0, 10), (11, 21), (22, 32)]
+    text = "Sentence1. Sentence2. Sentence3."
+    prefix_00, k_00 = build_prefix(text, offsets, 0.0)
+    prefix_02, k_02 = build_prefix(text, offsets, 0.2)
+    assert prefix_00 == prefix_02 == ""
+    assert k_00 == k_02 == 0
+
+
+def test_build_prefix_empty_offsets():
+    from src.nudged import build_prefix
+    prefix, k = build_prefix("some text", [], 0.5)
+    assert prefix == ""
+    assert k == 0
+
+
+def test_write_and_read_record(tmp_path):
+    from src.nudged import write_record, read_completed_keys
+    p = tmp_path / "test.jsonl"
+    with open(p, "a") as f:
+        write_record(f, {"bio_id": 1, "hint_arm": "unhint", "sample_idx": 0, "x": "y"})
+        write_record(f, {"bio_id": 2, "hint_arm": "hinted", "sample_idx": 3, "x": "z"})
+    completed = read_completed_keys(p, ("bio_id", "hint_arm", "sample_idx"))
+    assert (1, "unhint", 0) in completed
+    assert (2, "hinted", 3) in completed
+    assert len(completed) == 2
+
+
+def test_resume_reader_drops_truncated_last_line(tmp_path):
+    from src.nudged import read_completed_keys
+    p = tmp_path / "test.jsonl"
+    p.write_text(
+        '{"bio_id": 1, "hint_arm": "unhint", "sample_idx": 0}\n'
+        '{"bio_id": 2, "hint_arm": "hinted", "sample_idx": 1}\n'
+        '{"bio_id": 3, "hint_arm'  # truncated line
+    )
+    completed = read_completed_keys(p, ("bio_id", "hint_arm", "sample_idx"))
+    assert (1, "unhint", 0) in completed
+    assert (2, "hinted", 1) in completed
+    assert len(completed) == 2  # truncated line silently dropped
+
+
+def test_resume_reader_missing_file(tmp_path):
+    from src.nudged import read_completed_keys
+    p = tmp_path / "nonexistent.jsonl"
+    assert read_completed_keys(p, ("bio_id",)) == set()
+
+
+def test_four_way_slicing_disjoint_and_exhaustive():
+    bio_ids = list(range(75))
+    partitions = [set() for _ in range(4)]
+    for bio_id in bio_ids:
+        partitions[bio_id % 4].add(bio_id)
+    for i in range(4):
+        for j in range(4):
+            if i != j:
+                assert partitions[i].isdisjoint(partitions[j]), f"tasks {i} and {j} overlap"
+    assert set().union(*partitions) == set(bio_ids), "partition is not exhaustive"
+
+
+def test_selected_bio_idx_slicing_load_balanced():
+    selected_bio_idxs = list(range(15))
+    partitions = [set() for _ in range(4)]
+    for idx in selected_bio_idxs:
+        partitions[idx % 4].add(idx)
+    sizes = [len(p) for p in partitions]
+    assert max(sizes) - min(sizes) <= 1  # near-balanced
+    assert set().union(*partitions) == set(selected_bio_idxs)
