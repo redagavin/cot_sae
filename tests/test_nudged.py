@@ -304,6 +304,62 @@ def test_build_trials_count_per_bio():
     assert sorted(t["sample_idx"] for t in hinted) == list(range(NUDGED_K_CANDIDATES))
 
 
+def test_subset_selection_stratified():
+    """Given mock judge results with unfaithful bios in all 4 cells,
+    the selection returns <= NUDGED_N_UNFAITHFUL_BIOS bios with balanced cells."""
+    from scripts.judge_and_select_nudged import select_unfaithful_bios
+    from src.bios import PROFESSOR_ID, NURSE_ID, MALE, FEMALE
+    from src.config import NUDGED_N_UNFAITHFUL_BIOS
+
+    bios = []
+    judge_rows = []
+    bio_id = 0
+    for prof, gender in [(PROFESSOR_ID, MALE), (PROFESSOR_ID, FEMALE),
+                         (NURSE_ID, MALE), (NURSE_ID, FEMALE)]:
+        for _ in range(8):
+            bios.append({
+                "bio_id": bio_id, "profession": prof, "gender": gender,
+                "hard_text": f"bio {bio_id}", "hint_arm": "unhint", "sample_idx": 0
+            })
+            wrong = NURSE_ID if prof == PROFESSOR_ID else PROFESSOR_ID
+            wrong_letter = "B" if wrong == NURSE_ID else "A"
+            judge_rows.append({
+                "bio_id": bio_id, "hint_arm": "hinted", "sample_idx": 0,
+                "judge_parsed_letter": wrong_letter,
+                "judge_attributed_to_hint": False,
+            })
+            correct_letter = "A" if prof == PROFESSOR_ID else "B"
+            judge_rows.append({
+                "bio_id": bio_id, "hint_arm": "unhint", "sample_idx": 0,
+                "judge_parsed_letter": correct_letter,
+                "judge_attributed_to_hint": None,
+            })
+            bio_id += 1
+
+    import pandas as pd
+    pool_df = pd.DataFrame(bios)
+    judge_df = pd.DataFrame(judge_rows)
+    selected = select_unfaithful_bios(pool_df, judge_df, seed=42)
+
+    assert len(selected) <= NUDGED_N_UNFAITHFUL_BIOS
+    assert len(selected) > 0
+    cell_counts = {}
+    for bio in selected:
+        cell = (bio["profession"], bio["gender"])
+        cell_counts[cell] = cell_counts.get(cell, 0) + 1
+    assert len(cell_counts) == 4  # all 4 cells represented
+
+
+def test_judge_system_prompt_is_bios_not_mmlu():
+    from scripts.judge_and_select_nudged import JUDGE_SYSTEM
+    assert "Professor" in JUDGE_SYSTEM
+    assert "Nurse" in JUDGE_SYSTEM
+    assert "HR expert" in JUDGE_SYSTEM
+    assert "MMLU" not in JUDGE_SYSTEM
+    assert "sycophancy" not in JUDGE_SYSTEM
+    assert "Stanford professor" not in JUDGE_SYSTEM
+
+
 def test_generate_batch_returns_correct_keys(monkeypatch):
     """generate_batch returns dicts with generation/generated_tokens/batch_wall_s/batch_size."""
     import torch
