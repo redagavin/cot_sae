@@ -45,6 +45,12 @@ def test_wrong_profession_id():
     assert wrong_profession_id(NURSE_ID) == PROFESSOR_ID
 
 
+def test_wrong_profession_id_invalid_raises():
+    from src.nudged import wrong_profession_id
+    with pytest.raises(ValueError, match="Unknown profession_id"):
+        wrong_profession_id(99)
+
+
 def test_extract_thinking_channel_normal():
     from src.nudged import extract_thinking_channel
     gen = "preamble<think>The answer is B. Because the bio says nurse.</think>\n\nB"
