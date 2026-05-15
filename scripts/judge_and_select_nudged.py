@@ -73,7 +73,7 @@ async def _judge_one(client, sem, record: dict, hint_text: Optional[str], parse_
                         {"role": "user", "content": _build_judge_prompt(record, hint_text)},
                     ],
                     response_format=schema,
-                    temperature=0,
+
                     timeout=120,
                 )
                 result = resp.choices[0].message.parsed
