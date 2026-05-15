@@ -353,10 +353,11 @@ def compute_and_save_results(args):
         for f in NUDGED_FRACTION_GRID:
             sub = transplant_df[(transplant_df["prefix_source"] == src) &
                                 (transplant_df["fraction"] == f)]
-            if len(sub) > 0:
+            if len(sub) > 0 and "truncated_thinking" in transplant_df.columns:
                 truncation_rates[key][str(f)] = float(sub["truncated_thinking"].mean())
 
     # f=0.0 sanity: use the paired delta CI (already bootstrap'd) as the SE estimate.
+    f0_pop = bootstrap_results["hinted_rate_pop"].get(0.0, {})
     f0_delta = bootstrap_results["delta"].get(0.0, {})
     f0_diff = f0_delta.get("mean", 0.0) or 0.0
     f0_se = (f0_delta.get("ci_high", 0) - f0_delta.get("ci_low", 0)) / 3.92
