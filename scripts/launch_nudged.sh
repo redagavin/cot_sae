@@ -17,7 +17,7 @@ echo "Working directory: $WORKDIR"
 JOB1=$(sbatch --parsable \
     --partition=$PARTITION_GPU \
     --gres=gpu:a100:1 \
-    --time=06:00:00 \
+    --time=08:00:00 \
     --mem=64G \
     --job-name=nudged-upstream \
     --array=0-$((N_TASKS - 1)) \
@@ -33,7 +33,7 @@ echo "Stage 1 (upstream):    Array Job $JOB1 (tasks 0-$((N_TASKS - 1)))"
 JOB2=$(sbatch --parsable \
     --dependency=afterok:$JOB1 \
     --partition=$PARTITION_CPU \
-    --time=02:00:00 \
+    --time=08:00:00 \
     --mem=16G \
     --cpus-per-task=4 \
     --export=ALL \
@@ -65,7 +65,7 @@ echo "Stage 3 (transplant):   Array Job $JOB3 (depends on $JOB2)"
 JOB4=$(sbatch --parsable \
     --dependency=afterok:$JOB3 \
     --partition=$PARTITION_CPU \
-    --time=02:00:00 \
+    --time=08:00:00 \
     --mem=32G \
     --cpus-per-task=8 \
     --export=ALL \
