@@ -24,7 +24,7 @@ JOB1=$(sbatch --parsable \
     --export=ALL \
     --output=$WORKDIR/outputs/nudged/logs/stage1_%A_%a.log \
     --error=$WORKDIR/outputs/nudged/logs/stage1_%A_%a.err \
-    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR \
+    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 \
         python scripts/run_nudged_upstream.py \
         --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS")
 echo "Stage 1 (upstream):    Array Job $JOB1 (tasks 0-$((N_TASKS - 1)))"
@@ -40,7 +40,7 @@ JOB2=$(sbatch --parsable \
     --job-name=nudged-judge-select \
     --output=$WORKDIR/outputs/nudged/logs/stage2_%j.log \
     --error=$WORKDIR/outputs/nudged/logs/stage2_%j.err \
-    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR \
+    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 \
         python scripts/judge_and_select_nudged.py")
 echo "Stage 2 (judge+select): Job $JOB2 (depends on $JOB1)"
 
@@ -56,7 +56,7 @@ JOB3=$(sbatch --parsable \
     --export=ALL \
     --output=$WORKDIR/outputs/nudged/logs/stage3_%A_%a.log \
     --error=$WORKDIR/outputs/nudged/logs/stage3_%A_%a.err \
-    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR \
+    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 \
         python scripts/run_nudged_transplant.py \
         --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS")
 echo "Stage 3 (transplant):   Array Job $JOB3 (depends on $JOB2)"
@@ -72,7 +72,7 @@ JOB4=$(sbatch --parsable \
     --job-name=nudged-analyze \
     --output=$WORKDIR/outputs/nudged/logs/stage4_%j.log \
     --error=$WORKDIR/outputs/nudged/logs/stage4_%j.err \
-    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR \
+    --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 \
         python scripts/analyze_nudged.py")
 echo "Stage 4 (analyze):      Job $JOB4 (depends on $JOB3)"
 echo ""
