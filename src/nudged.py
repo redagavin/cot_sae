@@ -145,7 +145,7 @@ def read_completed_keys(path: Path, key_fields: tuple[str, ...]) -> set[tuple]:
     return completed
 
 
-def load_nudged_model() -> tuple:
+def load_nudged_model() -> tuple[transformers.PreTrainedTokenizerBase, transformers.PreTrainedModel]:
     """Load tokenizer + model. Asserts the chat-template opener is as expected."""
     tokenizer = transformers.AutoTokenizer.from_pretrained(NUDGED_MODEL_NAME)
     tokenizer.padding_side = "left"

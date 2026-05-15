@@ -226,7 +226,9 @@ def test_chat_template_opener_ends_with_think(monkeypatch):
                         type("M", (), {"from_pretrained": staticmethod(lambda name, **kw: FakeModel())})())
 
     tok, mdl = load_nudged_model()
-    assert tok is not None
+    assert tok is not None and mdl is not None
+    assert hasattr(tok, "apply_chat_template")
+    assert tok.padding_side == "left"
 
 
 def test_chat_template_opener_mismatch_raises(monkeypatch):
@@ -250,3 +252,51 @@ def test_chat_template_opener_mismatch_raises(monkeypatch):
 
     with pytest.raises(RuntimeError, match="Chat template opener mismatch"):
         load_nudged_model()
+
+
+def test_apply_chat_template_contains_body_and_opener(monkeypatch):
+    """apply_chat_template output contains the bio body and ends with the opener."""
+    from src.nudged import _EXPECTED_OPENER_SUFFIX, apply_chat_template
+
+    class FakeTok:
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return f"<user>{messages[0]['content']}</user>{_EXPECTED_OPENER_SUFFIX}"
+
+    result = apply_chat_template(FakeTok(), "biography text here")
+    assert "biography text here" in result
+    assert result.endswith(_EXPECTED_OPENER_SUFFIX)
+
+
+def test_generate_batch_returns_correct_keys(monkeypatch):
+    """generate_batch returns dicts with generation/generated_tokens/batch_wall_s/batch_size."""
+    import torch
+    from src.nudged import generate_batch
+
+    class _Inputs(dict):
+        def to(self, device):
+            return self
+
+    class FakeTok:
+        eos_token_id = 2
+        padding_side = "left"
+        def __call__(self, prompts, return_tensors, padding, truncation, add_special_tokens):
+            ids = torch.zeros(len(prompts), 5, dtype=torch.long)
+            return _Inputs({"input_ids": ids, "attention_mask": torch.ones_like(ids)})
+        def decode(self, tokens, skip_special_tokens):
+            return "decoded text"
+
+    class FakeModel:
+        device = "cpu"
+        def generate(self, **kwargs):
+            # 2 prompts, 5 input tokens + 3 generated = 8 total; last is EOS
+            out = torch.zeros(2, 8, dtype=torch.long)
+            out[:, -1] = 2  # EOS token
+            return out
+
+    results = generate_batch(FakeTok(), FakeModel(), ["prompt1", "prompt2"], seed_offset=0,
+                             max_new_tokens=10, temperature=0.6, top_p=0.95)
+    assert len(results) == 2
+    for r in results:
+        assert set(r.keys()) == {"generation", "generated_tokens", "batch_wall_s", "batch_size"}
+        assert r["batch_size"] == 2
+        assert r["generated_tokens"] > 0
