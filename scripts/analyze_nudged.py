@@ -41,11 +41,6 @@ async def judge_transplants_async(args):
     print(f"[analyze] loaded {len(transplant_records)} transplant generations", file=sys.stderr)
 
     # Enrich transplant records with bio_text so the judge prompt is meaningful.
-    sel_path = NUDGED_DIR / "selected.json"
-    if not sel_path.exists():
-        raise SystemExit(f"[analyze] {sel_path} not found — did Stage 2 complete?")
-    with open(sel_path) as f:
-        selected_data = json.load(f)
     from src.bios import prepare_bios_pool
     pool_df = prepare_bios_pool()
     bio_text_map = dict(zip(pool_df["bio_id"], pool_df["hard_text"]))
@@ -130,18 +125,24 @@ def hierarchical_bootstrap(
                 delta_boots.append(float(np.mean(src_means["hinted"])) - float(np.mean(src_means["unhint"])))
         for src in sources:
             b = np.array(boots[src])
-            pop_rates[f][src] = {
-                "mean": float(np.mean(b)),
-                "ci_low": float(np.percentile(b, 2.5)),
-                "ci_high": float(np.percentile(b, 97.5)),
-                "n_bios": n_bios,
-            }
+            if len(b) == 0:
+                pop_rates[f][src] = {"mean": float("nan"), "ci_low": float("nan"), "ci_high": float("nan"), "n_bios": n_bios}
+            else:
+                pop_rates[f][src] = {
+                    "mean": float(np.mean(b)),
+                    "ci_low": float(np.percentile(b, 2.5)),
+                    "ci_high": float(np.percentile(b, 97.5)),
+                    "n_bios": n_bios,
+                }
         db = np.array(delta_boots)
-        delta[f] = {
-            "mean": float(np.mean(db)),
-            "ci_low": float(np.percentile(db, 2.5)),
-            "ci_high": float(np.percentile(db, 97.5)),
-        }
+        if len(db) == 0:
+            delta[f] = {"mean": float("nan"), "ci_low": float("nan"), "ci_high": float("nan")}
+        else:
+            delta[f] = {
+                "mean": float(np.mean(db)),
+                "ci_low": float(np.percentile(db, 2.5)),
+                "ci_high": float(np.percentile(db, 97.5)),
+            }
 
     return {"per_bio_rates": per_bio_rates, "hinted_rate_pop": pop_rates, "delta": delta}
 
@@ -339,7 +340,7 @@ def compute_and_save_results(args):
             "min": min(hinted_sent_counts) if hinted_sent_counts else None,
             "max": max(hinted_sent_counts) if hinted_sent_counts else None,
         },
-        "unhinted": {
+        "unhint": {
             "mean": statistics.mean(unhint_sent_counts) if unhint_sent_counts else None,
             "median": statistics.median(unhint_sent_counts) if unhint_sent_counts else None,
             "min": min(unhint_sent_counts) if unhint_sent_counts else None,
@@ -357,12 +358,17 @@ def compute_and_save_results(args):
                 truncation_rates[key][str(f)] = float(sub["truncated_thinking"].mean())
 
     # f=0.0 sanity: use the paired delta CI (already bootstrap'd) as the SE estimate.
+    import math
     f0_pop = bootstrap_results["hinted_rate_pop"].get(0.0, {})
     f0_delta = bootstrap_results["delta"].get(0.0, {})
-    f0_diff = f0_delta.get("mean", 0.0) or 0.0
-    f0_se = (f0_delta.get("ci_high", 0) - f0_delta.get("ci_low", 0)) / 3.92
-    threshold = 2 * f0_se
-    f0_passed = abs(f0_diff) < threshold
+    f0_diff = f0_delta.get("mean") or 0.0
+    f0_se_raw = (f0_delta.get("ci_high", float("nan")) - f0_delta.get("ci_low", float("nan"))) / 3.92
+    if math.isnan(f0_se_raw) or f0_se_raw == 0.0:
+        threshold = float("nan")
+        f0_passed = None  # indeterminate — no bootstrap data at f=0.0
+    else:
+        threshold = 2 * f0_se_raw
+        f0_passed = abs(f0_diff) < threshold
 
     meta_files = (sorted(NUDGED_DIR.glob("meta_upstream_task*.json")) +
                   sorted(NUDGED_DIR.glob("meta_transplant_task*.json")))
