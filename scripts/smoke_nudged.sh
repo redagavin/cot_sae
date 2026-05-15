@@ -4,6 +4,8 @@
 
 set -euo pipefail
 
+export PYTHONUNBUFFERED=1   # force Python stdout/stderr to flush immediately
+
 CONDA_ENV="cot_sae"
 WORKDIR="$(cd "$(dirname "$0")/.." && pwd)"
 
