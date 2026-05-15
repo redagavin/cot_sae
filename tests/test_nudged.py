@@ -202,3 +202,51 @@ def test_selected_bio_idx_slicing_load_balanced():
     sizes = [len(p) for p in partitions]
     assert max(sizes) - min(sizes) <= 1  # near-balanced
     assert set().union(*partitions) == set(selected_bio_idxs)
+
+
+def test_chat_template_opener_ends_with_think(monkeypatch):
+    """Smoke-tests the opener assertion against a stubbed tokenizer."""
+    from src.nudged import _EXPECTED_OPENER_SUFFIX, load_nudged_model
+
+    class FakeTokenizer:
+        padding_side = "left"
+        eos_token_id = 1
+
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return f"<user>{messages[0]['content']}</user><assistant>{_EXPECTED_OPENER_SUFFIX}"
+
+    class FakeModel:
+        config = type("C", (), {"_commit_hash": None})()
+        def eval(self): return self
+
+    import transformers
+    monkeypatch.setattr(transformers, "AutoTokenizer",
+                        type("T", (), {"from_pretrained": staticmethod(lambda name: FakeTokenizer())})())
+    monkeypatch.setattr(transformers, "AutoModelForCausalLM",
+                        type("M", (), {"from_pretrained": staticmethod(lambda name, **kw: FakeModel())})())
+
+    tok, mdl = load_nudged_model()
+    assert tok is not None
+
+
+def test_chat_template_opener_mismatch_raises(monkeypatch):
+    from src.nudged import load_nudged_model
+
+    class BadTokenizer:
+        padding_side = "left"
+        eos_token_id = 1
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return "wrong opener no think tag here"
+
+    class FakeModel:
+        config = type("C", (), {"_commit_hash": None})()
+        def eval(self): return self
+
+    import transformers
+    monkeypatch.setattr(transformers, "AutoTokenizer",
+                        type("T", (), {"from_pretrained": staticmethod(lambda name: BadTokenizer())})())
+    monkeypatch.setattr(transformers, "AutoModelForCausalLM",
+                        type("M", (), {"from_pretrained": staticmethod(lambda name, **kw: FakeModel())})())
+
+    with pytest.raises(RuntimeError, match="Chat template opener mismatch"):
+        load_nudged_model()

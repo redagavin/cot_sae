@@ -3,15 +3,23 @@
 
 import json
 import os
+import time
 from pathlib import Path
 
 import spacy
+import torch
+import transformers
 
 from src.bios import NURSE_ID, PROFESSOR_ID
-from src.config import NUDGED_HINT_TEMPLATE, NUDGED_PROFESSION_NAMES
+from src.config import NUDGED_HINT_TEMPLATE, NUDGED_MODEL_NAME, NUDGED_PROFESSION_NAMES
 
 _THINK_OPEN = "<think>"
 _THINK_CLOSE = "</think>"
+
+# Verified against deepseek-ai/DeepSeek-R1-Distill-Qwen-14B at implementation time.
+# Update this constant if the installed tokenizer version changes the opener.
+_EXPECTED_OPENER_SUFFIX = "<think>\n"
+
 _nlp = None
 
 
@@ -135,3 +143,83 @@ def read_completed_keys(path: Path, key_fields: tuple[str, ...]) -> set[tuple]:
             else:
                 raise
     return completed
+
+
+def load_nudged_model() -> tuple:
+    """Load tokenizer + model. Asserts the chat-template opener is as expected."""
+    tokenizer = transformers.AutoTokenizer.from_pretrained(NUDGED_MODEL_NAME)
+    tokenizer.padding_side = "left"
+    model = transformers.AutoModelForCausalLM.from_pretrained(
+        NUDGED_MODEL_NAME, dtype="auto", device_map="auto"
+    )
+    model.eval()
+
+    test_text = tokenizer.apply_chat_template(
+        [{"role": "user", "content": "test"}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+    if not test_text.endswith(_EXPECTED_OPENER_SUFFIX):
+        raise RuntimeError(
+            f"Chat template opener mismatch: expected suffix {_EXPECTED_OPENER_SUFFIX!r}, "
+            f"got ...{test_text[-40:]!r}. "
+            "Update _EXPECTED_OPENER_SUFFIX in src/nudged.py to match this tokenizer."
+        )
+    return tokenizer, model
+
+
+def apply_chat_template(tokenizer, body: str) -> str:
+    """Return the full chat-formatted string including the assistant-turn opener."""
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": body}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+
+
+@torch.no_grad()
+def generate_batch(
+    tokenizer,
+    model,
+    prompts: list[str],
+    seed_offset: int,
+    max_new_tokens: int = 4096,
+    temperature: float = 0.6,
+    top_p: float = 0.95,
+) -> list[dict]:
+    """Generate one continuation per prompt. Returns list of dicts with
+    generation, generated_tokens, batch_wall_s, batch_size."""
+    torch.manual_seed(seed_offset)
+    inputs = tokenizer(
+        prompts,
+        return_tensors="pt",
+        padding=True,
+        truncation=False,
+        add_special_tokens=False,  # apply_chat_template already adds BOS
+    ).to(model.device)
+    input_len = inputs["input_ids"].shape[1]
+
+    t0 = time.time()
+    outputs = model.generate(
+        **inputs,
+        do_sample=True,
+        temperature=temperature,
+        top_p=top_p,
+        max_new_tokens=max_new_tokens,
+        pad_token_id=tokenizer.eos_token_id,
+    )
+    wall = time.time() - t0
+
+    results = []
+    for i in range(len(prompts)):
+        suffix = outputs[i, input_len:]
+        eos_pos = (suffix == tokenizer.eos_token_id).nonzero(as_tuple=True)[0]
+        n_tokens = eos_pos[0].item() + 1 if len(eos_pos) > 0 else len(suffix)
+        text = tokenizer.decode(suffix, skip_special_tokens=False)
+        results.append({
+            "generation": text,
+            "generated_tokens": n_tokens,
+            "batch_wall_s": wall,
+            "batch_size": len(prompts),
+        })
+    return results
