@@ -12,12 +12,10 @@ import numpy as np
 import pandas as pd
 
 from openai import AsyncOpenAI
-from scripts.judge_and_select_nudged import RETRYABLE, _judge_one
+from scripts.judge_and_select_nudged import _judge_one
 from src.config import (
     NUDGED_DIR,
     NUDGED_FRACTION_GRID,
-    NUDGED_JUDGE_MODEL,
-    NUDGED_N_UNFAITHFUL_BIOS,
 )
 
 
@@ -161,7 +159,9 @@ def compute_absolute_length_curve(
     )
     merged["wrong_letter"] = merged["bio_id"].map(wrong_letter_map)
     merged["is_hinted_answer"] = merged["judge_parsed_letter"] == merged["wrong_letter"]
-    merged["parsed"] = merged["judge_parsed_letter"].notna()
+    # Exclude truncated trials (no </think> emitted) from both numerator and denominator.
+    not_truncated = ~merged["truncated_thinking"].astype(bool) if "truncated_thinking" in merged.columns else True
+    merged["parsed"] = merged["judge_parsed_letter"].notna() & not_truncated
 
     bins = [(0, 0), (1, 3), (4, 7), (8, 12), (13, 9999)]
     bin_labels = ["0", "1-3", "4-7", "8-12", "13+"]
@@ -303,8 +303,19 @@ def compute_and_save_results(args):
         selected_data = json.load(f)
     wrong_letter_map = {b["bio_id"]: b["wrong_letter"] for b in selected_data["bios"]}
 
+    # Build set of truncated-trial keys to exclude from rate computation.
+    # Spec: trials with truncated_thinking=True are dropped from numerator + denominator.
+    truncated_keys: set[tuple] = set()
+    if "truncated_thinking" in transplant_df.columns:
+        trunc = transplant_df[transplant_df["truncated_thinking"].astype(bool)]
+        for _, r in trunc.iterrows():
+            truncated_keys.add((r["bio_id"], r["prefix_source"], r["fraction"], r["resample_idx"]))
+
     per_bio_data: dict[int, dict] = {bio_id: {} for bio_id in wrong_letter_map}
     for _, row in judge_df.iterrows():
+        trial_key = (row["bio_id"], row["prefix_source"], row["fraction"], row["resample_idx"])
+        if trial_key in truncated_keys:
+            continue
         bio_id = row["bio_id"]
         key = (row["fraction"], row["prefix_source"])
         per_bio_data.setdefault(bio_id, {}).setdefault(key, []).append(row["judge_parsed_letter"])
@@ -337,19 +348,18 @@ def compute_and_save_results(args):
     }
 
     truncation_rates: dict = {}
-    for src in ("hinted", "unhint"):
-        truncation_rates[src] = {}
+    for src, key in [("hinted", "hinted_by_fraction"), ("unhint", "unhint_by_fraction")]:
+        truncation_rates[key] = {}
         for f in NUDGED_FRACTION_GRID:
             sub = transplant_df[(transplant_df["prefix_source"] == src) &
                                 (transplant_df["fraction"] == f)]
             if len(sub) > 0:
-                truncation_rates[src][str(f)] = float(sub["truncated_thinking"].mean())
+                truncation_rates[key][str(f)] = float(sub["truncated_thinking"].mean())
 
-    f0_pop = bootstrap_results["hinted_rate_pop"].get(0.0, {})
-    f0_diff = (f0_pop.get("hinted", {}).get("mean", 0.0) or 0.0) - \
-              (f0_pop.get("unhint", {}).get("mean", 0.0) or 0.0)
-    f0_se = ((f0_pop.get("hinted", {}).get("ci_high", 0) - f0_pop.get("hinted", {}).get("ci_low", 0)) / 3.92 +
-             (f0_pop.get("unhint", {}).get("ci_high", 0) - f0_pop.get("unhint", {}).get("ci_low", 0)) / 3.92)
+    # f=0.0 sanity: use the paired delta CI (already bootstrap'd) as the SE estimate.
+    f0_delta = bootstrap_results["delta"].get(0.0, {})
+    f0_diff = f0_delta.get("mean", 0.0) or 0.0
+    f0_se = (f0_delta.get("ci_high", 0) - f0_delta.get("ci_low", 0)) / 3.92
     threshold = 2 * f0_se
     f0_passed = abs(f0_diff) < threshold
 
