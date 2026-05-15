@@ -15,7 +15,7 @@ _THINK_CLOSE = "</think>"
 _nlp = None
 
 
-def _get_nlp():
+def _get_nlp() -> spacy.Language:
     global _nlp
     if _nlp is None:
         _nlp = spacy.load("en_core_web_sm")
