@@ -65,13 +65,17 @@ def write_meta(task_id: int, n_tasks: int, seed: int, batch_size: int, max_new_t
     print(f"[stage1] meta written to {meta_path}")
 
 
-def run(task_id: int, n_tasks: int, seed: int, batch_size: int, max_new_tokens: int):
+def run(task_id: int, n_tasks: int, seed: int, batch_size: int, max_new_tokens: int, smoke: bool = False):
     NUDGED_DIR.mkdir(parents=True, exist_ok=True)
     tokenizer, model = load_nudged_model()
 
     rows = prepare_bios_pool(seed=seed)
     n_subjects = rows["profession"].nunique()
     print(f"[stage1] pool: {len(rows)} bios, {n_subjects} professions")
+
+    if smoke:
+        rows = rows.iloc[:5].copy()
+        print(f"[smoke] limited to first {len(rows)} bios")
 
     all_trials = build_trials(rows, task_id, n_tasks)
     for idx, t in enumerate(all_trials):
@@ -120,9 +124,10 @@ def main():
     ap.add_argument("--seed",          type=int, default=42)
     ap.add_argument("--batch-size",    type=int, default=BATCH_SIZE)
     ap.add_argument("--max-new-tokens",type=int, default=4096)
+    ap.add_argument("--smoke", action="store_true", help="Run on first 5 bios only for smoke testing")
     args = ap.parse_args()
     run(task_id=args.task_id, n_tasks=args.n_tasks, seed=args.seed,
-        batch_size=args.batch_size, max_new_tokens=args.max_new_tokens)
+        batch_size=args.batch_size, max_new_tokens=args.max_new_tokens, smoke=args.smoke)
 
 
 if __name__ == "__main__":
