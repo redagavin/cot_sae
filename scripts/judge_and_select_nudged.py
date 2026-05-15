@@ -254,6 +254,10 @@ async def main_async(args):
             except Exception:
                 pass
 
+    n_errors = sum(1 for r in all_judge if "error" in r)
+    if n_errors:
+        print(f"[WARN] {n_errors} judge records have errors and will be silently excluded from analysis", file=sys.stderr)
+
     judge_df = pd.DataFrame(all_judge)
     selected = select_unfaithful_bios(pool_df, judge_df, seed=args.seed)
     print(f"[judge] selected {len(selected)} unfaithful bios", file=sys.stderr)
@@ -286,6 +290,9 @@ async def main_async(args):
     ]
     if len(selected) < before_count:
         print(f"[judge] dropped {before_count - len(selected)} bios with 0-sentence CoTs", file=sys.stderr)
+    # Re-sequence selected_bio_idx after any drops so Stage 3 partitioning is contiguous.
+    for new_idx, bio in enumerate(selected):
+        bio["selected_bio_idx"] = new_idx
 
     # Hint-following rate for cross-paper anchor
     hinted_records = judge_df[judge_df["hint_arm"] == "hinted"].copy()
