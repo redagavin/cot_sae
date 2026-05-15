@@ -74,6 +74,8 @@ def run(task_id: int, n_tasks: int, seed: int, batch_size: int, max_new_tokens: 
     print(f"[stage1] pool: {len(rows)} bios, {n_subjects} professions")
 
     all_trials = build_trials(rows, task_id, n_tasks)
+    for idx, t in enumerate(all_trials):
+        t["_all_idx"] = idx
     print(f"[stage1] task {task_id}/{n_tasks}: {len(all_trials)} trials in scope")
 
     out_path = NUDGED_DIR / f"upstream_task{task_id}.jsonl"
@@ -92,7 +94,7 @@ def run(task_id: int, n_tasks: int, seed: int, batch_size: int, max_new_tokens: 
             prompts = [apply_chat_template(tokenizer, t["_body"]) for t in batch]
             results = generate_batch(
                 tokenizer, model, prompts,
-                seed_offset=seed + i // batch_size,
+                seed_offset=seed + batch[0]["_all_idx"] // batch_size,
                 max_new_tokens=max_new_tokens,
             )
             for trial, result in zip(batch, results):

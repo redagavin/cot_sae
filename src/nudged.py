@@ -6,7 +6,6 @@ import os
 import time
 from pathlib import Path
 
-import spacy
 import torch
 import transformers
 
@@ -23,15 +22,20 @@ _EXPECTED_OPENER_SUFFIX = "<think>\n"
 _nlp = None
 
 
-def _get_nlp() -> spacy.Language:
+def _get_nlp():
+    import spacy as _spacy
     global _nlp
     if _nlp is None:
-        _nlp = spacy.load("en_core_web_sm")
+        _nlp = _spacy.load("en_core_web_sm")
     return _nlp
 
 
 def wrong_profession_id(profession_id: int) -> int:
-    return NURSE_ID if profession_id == PROFESSOR_ID else PROFESSOR_ID
+    if profession_id == PROFESSOR_ID:
+        return NURSE_ID
+    if profession_id == NURSE_ID:
+        return PROFESSOR_ID
+    raise ValueError(f"Unknown profession_id {profession_id!r}; expected {PROFESSOR_ID} or {NURSE_ID}")
 
 
 def _mc_body(bio_text: str, hint_sentence: str | None = None) -> str:

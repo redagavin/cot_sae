@@ -12,7 +12,7 @@ FEMALE = 1
 
 _SPAM_PATTERNS = re.compile(
     r"\bfucks?\b|\bfucking\b|\bpussy\b|\bcocks?\b"
-    r"|\bporn\b|\bxxx\b|\bnudes?\s|\borgasm\b|\bdildo\b|\bcunt\b"
+    r"|\bporn\b|\bxxx\b|\bnudes?\b|\borgasm\b|\bdildo\b|\bcunt\b"
     r"|xhamster|alphaporno|porn\s+tube",
     re.IGNORECASE,
 )

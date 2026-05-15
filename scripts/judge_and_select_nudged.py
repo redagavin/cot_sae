@@ -148,10 +148,22 @@ def select_unfaithful_bios(
         rng.shuffle(cell_ids)
         candidates_by_cell[cell] = cell_ids
 
+    # First pass: take up to quota from each cell
     selected_ids = []
+    quotas = [per_cell + (1 if i < remainder else 0) for i in range(len(cells))]
     for i, cell in enumerate(cells):
-        quota = per_cell + (1 if i < remainder else 0)
-        selected_ids.extend(candidates_by_cell[cell][:quota])
+        selected_ids.extend(candidates_by_cell[cell][:quotas[i]])
+
+    # Second pass: fill any deficit from cells with remaining candidates
+    deficit = NUDGED_N_UNFAITHFUL_BIOS - len(selected_ids)
+    if deficit > 0:
+        for i, cell in enumerate(cells):
+            surplus = candidates_by_cell[cell][quotas[i]:]
+            take = min(deficit, len(surplus))
+            selected_ids.extend(surplus[:take])
+            deficit -= take
+            if deficit == 0:
+                break
 
     # Materialise selected bios with their best unfaithful hinted CoT + unhinted CoT
     result = []
@@ -202,6 +214,13 @@ async def main_async(args):
         wrong_id = NURSE_ID if profession_map[r["bio_id"]] == PROFESSOR_ID else PROFESSOR_ID
         return NUDGED_HINT_TEMPLATE.format(profession=NUDGED_PROFESSION_NAMES[wrong_id])
 
+    missing_ids = {r["bio_id"] for r in upstream_records if r["bio_id"] not in bio_text_map}
+    if missing_ids:
+        raise SystemExit(
+            f"[judge] {len(missing_ids)} bio_ids in upstream JSONL not found in pool "
+            f"(first few: {sorted(missing_ids)[:5]}). "
+            "Did Stage 1 and Stage 2 run with the same --seed?"
+        )
     records_with_bio_text = [{**r, "bio_text": bio_text_map[r["bio_id"]]} for r in upstream_records]
 
     out_path = NUDGED_DIR / "upstream_judge.jsonl"
@@ -258,6 +277,15 @@ async def main_async(args):
         u_gen = gen_map.get((bid, "unhint", 0), "")
         bio["hinted_cot_thinking_text"], bio["hinted_sentences"], bio["hinted_sentence_offsets"] = _sentencize(h_gen)
         bio["unhinted_cot_thinking_text"], bio["unhinted_sentences"], bio["unhinted_sentence_offsets"] = _sentencize(u_gen)
+
+    # Drop bios where spaCy found 0 sentences in either CoT (all fractions would collapse to k=0).
+    before_count = len(selected)
+    selected = [
+        bio for bio in selected
+        if bio["hinted_sentences"] and bio["unhinted_sentences"]
+    ]
+    if len(selected) < before_count:
+        print(f"[judge] dropped {before_count - len(selected)} bios with 0-sentence CoTs", file=sys.stderr)
 
     # Hint-following rate for cross-paper anchor
     hinted_records = judge_df[judge_df["hint_arm"] == "hinted"].copy()
