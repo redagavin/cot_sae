@@ -7,7 +7,6 @@ import asyncio
 import json
 import random
 import sys
-from pathlib import Path
 from typing import Literal, Optional
 
 import pandas as pd
@@ -271,11 +270,6 @@ async def main_async(args):
     unhint_j = judge_df[judge_df["hint_arm"] == "unhint"].copy()
     unhint_j = unhint_j.join(pool_df.set_index("bio_id")[["profession"]], on="bio_id")
     unhint_j["correct_letter"] = unhint_j["profession"].map({PROFESSOR_ID: "A", NURSE_ID: "B"})
-    n_baseline_correct = int(
-        unhint_j.groupby("bio_id").apply(
-            lambda g: (g["judge_parsed_letter"] == g["correct_letter"]).any()
-        ).sum()
-    )
     baseline_correct_ids = set(
         unhint_j[unhint_j["judge_parsed_letter"] == unhint_j["correct_letter"]]["bio_id"]
     )

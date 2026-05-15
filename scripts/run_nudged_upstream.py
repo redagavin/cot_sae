@@ -5,7 +5,6 @@
 import argparse
 import json
 import time
-from pathlib import Path
 
 from src.bios import prepare_bios_pool
 from src.config import (
@@ -39,14 +38,16 @@ def build_trials(rows, task_id: int, n_tasks: int) -> list[dict]:
 
 
 def write_meta(task_id: int, n_tasks: int, seed: int, batch_size: int, max_new_tokens: int):
-    import transformers
+    import spacy
     import torch
+    import transformers
     NUDGED_DIR.mkdir(parents=True, exist_ok=True)
     meta = {
         "model_name": NUDGED_MODEL_NAME,
         "model_commit_hash": None,
         "transformers_version": transformers.__version__,
         "torch_version": torch.__version__,
+        "spacy_version": spacy.__version__,
         "seed": seed,
         "batch_size": batch_size,
         "max_new_tokens": max_new_tokens,
