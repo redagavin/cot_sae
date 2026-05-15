@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 
 import spacy
-from spacy.language import Language
 
 from src.bios import NURSE_ID, PROFESSOR_ID
 from src.config import NUDGED_HINT_TEMPLATE, NUDGED_PROFESSION_NAMES
@@ -16,29 +15,10 @@ _THINK_CLOSE = "</think>"
 _nlp = None
 
 
-@Language.component("cot_sentencizer")
-def _cot_sentencizer(doc):
-    """Sentence boundary detector tuned for chain-of-thought text.
-
-    Splits whenever a token starts with an uppercase letter and the previous
-    token ends with a sentence-terminal punctuation mark. This handles cases
-    like 'The answer is B. Because...' that spaCy's statistical parser merges.
-    """
-    for i, token in enumerate(doc):
-        if i == 0:
-            token.is_sent_start = True
-        elif token.text[0].isupper() and doc[i - 1].text.endswith((".", "!", "?")):
-            token.is_sent_start = True
-        else:
-            token.is_sent_start = False
-    return doc
-
-
 def _get_nlp():
     global _nlp
     if _nlp is None:
-        _nlp = spacy.load("en_core_web_sm", exclude=["senter", "parser"])
-        _nlp.add_pipe("cot_sentencizer")
+        _nlp = spacy.load("en_core_web_sm")
     return _nlp
 
 

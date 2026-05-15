@@ -71,9 +71,10 @@ def test_extract_thinking_channel_missing_open_tag():
 
 def test_split_thinking_channel_two_sentences():
     from src.nudged import split_thinking_channel
-    text = "The answer is B. Because the bio says nurse."
+    text = "I studied the options carefully. The answer is B."
     sents = split_thinking_channel(text)
     assert len(sents) == 2
+    # Each entry: (sentence_text, start_char, end_char) relative to text
     for sent_text, start, end in sents:
         assert text[start:end] == sent_text
 
