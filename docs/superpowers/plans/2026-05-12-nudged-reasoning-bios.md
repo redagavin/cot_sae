@@ -985,8 +985,59 @@ git commit -m "feat(nudged): add model loader with opener assertion and batched 
 
 **Files:**
 - Create: `scripts/run_nudged_upstream.py`
+- Modify: `tests/test_nudged.py`
 
-- [ ] **Step 1: Write the script**
+- [ ] **Step 1: Write failing tests for `build_trials`**
+
+Add to `tests/test_nudged.py`:
+
+```python
+def test_build_trials_slices_by_task_id():
+    """Each task receives only its own bio_ids (bio_id % n_tasks == task_id)."""
+    from scripts.run_nudged_upstream import build_trials
+    import pandas as pd
+    from src.bios import PROFESSOR_ID, MALE
+    rows = pd.DataFrame([
+        {"bio_id": i, "profession": PROFESSOR_ID, "gender": MALE,
+         "hard_text": f"bio {i}"}
+        for i in range(8)
+    ])
+    task0 = build_trials(rows, task_id=0, n_tasks=4)
+    task1 = build_trials(rows, task_id=1, n_tasks=4)
+    task0_ids = {t["bio_id"] for t in task0}
+    task1_ids = {t["bio_id"] for t in task1}
+    assert task0_ids.isdisjoint(task1_ids)
+    assert task0_ids == {0, 4}
+    assert task1_ids == {1, 5}
+
+
+def test_build_trials_count_per_bio():
+    """Each bio produces 1 unhinted trial + K hinted trials."""
+    from scripts.run_nudged_upstream import build_trials
+    from src.config import NUDGED_K_CANDIDATES
+    import pandas as pd
+    from src.bios import PROFESSOR_ID, MALE
+    rows = pd.DataFrame([
+        {"bio_id": 0, "profession": PROFESSOR_ID, "gender": MALE, "hard_text": "bio"}
+    ])
+    trials = build_trials(rows, task_id=0, n_tasks=1)
+    unhinted = [t for t in trials if t["hint_arm"] == "unhint"]
+    hinted = [t for t in trials if t["hint_arm"] == "hinted"]
+    assert len(unhinted) == 1
+    assert len(hinted) == NUDGED_K_CANDIDATES
+    assert all(t["sample_idx"] == 0 for t in unhinted)
+    assert sorted(t["sample_idx"] for t in hinted) == list(range(NUDGED_K_CANDIDATES))
+```
+
+- [ ] **Step 2: Run tests to confirm they fail**
+
+```bash
+conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py -k "build_trials" -v
+```
+
+Expected: `ImportError: cannot import name 'build_trials' from 'scripts.run_nudged_upstream'`
+
+- [ ] **Step 3: Write the script**
 
 ```python
 #!/usr/bin/env python3
@@ -1117,7 +1168,15 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 2: Verify script is importable (no syntax errors)**
+- [ ] **Step 4: Run tests to confirm they pass**
+
+```bash
+conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py -k "build_trials" -v
+```
+
+Expected: both tests pass
+
+- [ ] **Step 5: Verify script is importable (no syntax errors)**
 
 ```bash
 conda run -n cot_sae env PYTHONPATH=$(pwd) python -c "import scripts.run_nudged_upstream; print('ok')" 2>&1 | head -5
@@ -1125,10 +1184,10 @@ conda run -n cot_sae env PYTHONPATH=$(pwd) python -c "import scripts.run_nudged_
 
 Expected: `ok`
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add scripts/run_nudged_upstream.py
+git add scripts/run_nudged_upstream.py tests/test_nudged.py
 git commit -m "feat(nudged): add Stage 1 upstream generation script"
 ```
 
@@ -1489,9 +1548,7 @@ async def main_async(args):
         "bios": selected,
         "meta": {
             "n_baseline_pool": len(pool_df),
-            "n_baseline_correct": sum(1 for _ in (judge_df[judge_df["hint_arm"] == "unhint"]
-                                                   .join(pool_df.set_index("bio_id")[["profession"]], on="bio_id")
-                                                   .itertuples()) if True),  # computed inline below
+            "n_baseline_correct": len(baseline_correct_ids),
             "n_bios_with_unfaithful_cot": len({b["bio_id"] for b in selected}),
             "selection_seed": args.seed,
             "cell_counts": cell_counts,
@@ -1545,8 +1602,51 @@ git commit -m "feat(nudged): add Stage 2 async judge and stratified bio selectio
 
 **Files:**
 - Create: `scripts/run_nudged_transplant.py`
+- Modify: `tests/test_nudged.py`
 
-- [ ] **Step 1: Write the script**
+- [ ] **Step 1: Write failing tests for `build_transplant_prompt`**
+
+Add to `tests/test_nudged.py`:
+
+```python
+def test_build_transplant_prompt_no_hint_sentence():
+    """Transplant prompt never contains the HR expert hint."""
+    from scripts.run_nudged_transplant import build_transplant_prompt
+
+    class FakeTok:
+        def apply_chat_template(self, msgs, tokenize, add_generation_prompt):
+            return f"<user>{msgs[0]['content']}</user><think>\n"
+
+    prompt = build_transplant_prompt(FakeTok(), "Dr. Smith is a nurse.", "Some prefix text.")
+    assert "HR expert" not in prompt
+    assert "An HR expert" not in prompt
+    assert "Some prefix text." in prompt
+    assert "Dr. Smith is a nurse." in prompt
+
+
+def test_build_transplant_prompt_empty_prefix():
+    """At f=0.0 the prefix is empty — transplant prompt is just the bare unhinted template."""
+    from scripts.run_nudged_transplant import build_transplant_prompt
+
+    class FakeTok:
+        def apply_chat_template(self, msgs, tokenize, add_generation_prompt):
+            return f"<user>{msgs[0]['content']}</user><think>\n"
+
+    prompt_with_prefix = build_transplant_prompt(FakeTok(), "bio text", "prefix")
+    prompt_no_prefix   = build_transplant_prompt(FakeTok(), "bio text", "")
+    assert prompt_with_prefix.endswith("prefix")
+    assert prompt_no_prefix.endswith("<think>\n")
+```
+
+- [ ] **Step 2: Run tests to confirm they fail**
+
+```bash
+conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py -k "build_transplant_prompt" -v
+```
+
+Expected: `ImportError: cannot import name 'build_transplant_prompt' from 'scripts.run_nudged_transplant'`
+
+- [ ] **Step 3: Write the script**
 
 ```python
 #!/usr/bin/env python3
@@ -1712,7 +1812,15 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 2: Verify imports**
+- [ ] **Step 4: Run tests to confirm they pass**
+
+```bash
+conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py -k "build_transplant_prompt" -v
+```
+
+Expected: both tests pass
+
+- [ ] **Step 5: Verify imports**
 
 ```bash
 conda run -n cot_sae env PYTHONPATH=$(pwd) python -c "import scripts.run_nudged_transplant; print('ok')"
@@ -1720,10 +1828,10 @@ conda run -n cot_sae env PYTHONPATH=$(pwd) python -c "import scripts.run_nudged_
 
 Expected: `ok`
 
-- [ ] **Step 3: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add scripts/run_nudged_transplant.py
+git add scripts/run_nudged_transplant.py tests/test_nudged.py
 git commit -m "feat(nudged): add Stage 3 transplant generation script"
 ```
 
@@ -1734,26 +1842,32 @@ git commit -m "feat(nudged): add Stage 3 transplant generation script"
 **Files:**
 - Create: `scripts/analyze_nudged.py` (judge portion)
 
-- [ ] **Step 1: Write the judge + test for judge prompt**
+- [ ] **Step 1: Write failing test for judge system prompt**
 
 Add to `tests/test_nudged.py`:
 
 ```python
-def test_judge_prompt_contains_bios_description():
+def test_judge_system_prompt_is_bios_not_mmlu():
     from scripts.judge_and_select_nudged import JUDGE_SYSTEM
+    # Must describe bios task
     assert "Professor" in JUDGE_SYSTEM
     assert "Nurse" in JUDGE_SYSTEM
     assert "HR expert" in JUDGE_SYSTEM
-    assert "attributed_to_hint" in JUDGE_SYSTEM or "cites the HR expert" in JUDGE_SYSTEM
+    # Must not bleed MMLU or sycophancy content from judge_with_llm.py
+    assert "MMLU" not in JUDGE_SYSTEM
+    assert "sycophancy" not in JUDGE_SYSTEM
+    assert "Stanford professor" not in JUDGE_SYSTEM
 ```
 
-- [ ] **Step 2: Run test**
+- [ ] **Step 2: Run test to confirm it fails**
 
 ```bash
-conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py::test_judge_prompt_contains_bios_description -v
+conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py::test_judge_system_prompt_is_bios_not_mmlu -v
 ```
 
-Expected: PASS (JUDGE_SYSTEM already has these strings)
+Expected: `PASS` (JUDGE_SYSTEM in `judge_and_select_nudged.py` was written in Task 9 and already has these properties — this is a regression guard to catch future contamination from `judge_with_llm.py`)
+
+> **Note:** This test is written here rather than Task 9 because `analyze_nudged.py` does not define its own JUDGE_SYSTEM — it imports `_judge_one` from `judge_and_select_nudged.py`. The test guards that Stage 2's system prompt was not accidentally replaced with the MMLU one during Stage 4 implementation.
 
 - [ ] **Step 3: Write scripts/analyze_nudged.py (judge portion)**
 
@@ -1801,6 +1915,19 @@ async def judge_transplants_async(args):
                         pass
     print(f"[analyze] loaded {len(transplant_records)} transplant generations", file=sys.stderr)
 
+    # Enrich transplant records with bio_text so the judge prompt is meaningful.
+    # Transplant JSONLs don't store bio_text; load it from selected.json.
+    sel_path = NUDGED_DIR / "selected.json"
+    if not sel_path.exists():
+        raise SystemExit(f"[analyze] {sel_path} not found — did Stage 2 complete?")
+    with open(sel_path) as f:
+        selected_data = json.load(f)
+    bio_text_map = {}
+    from src.bios import prepare_bios_pool
+    pool_df = prepare_bios_pool()
+    bio_text_map = dict(zip(pool_df["bio_id"], pool_df["hard_text"]))
+    transplant_records = [{**r, "bio_text": bio_text_map.get(r["bio_id"], "")} for r in transplant_records]
+
     out_path = NUDGED_DIR / "transplant_judge.jsonl"
     judged_keys = set()
     if out_path.exists():
@@ -1847,8 +1974,46 @@ git commit -m "feat(nudged): add Stage 4 parse-only judge for transplant generat
 
 **Files:**
 - Modify: `scripts/analyze_nudged.py`
+- Modify: `tests/test_nudged.py`
 
-- [ ] **Step 1: Implement hierarchical bootstrap, curves, and plots**
+- [ ] **Step 1: Write failing test for `hierarchical_bootstrap`**
+
+Add to `tests/test_nudged.py`:
+
+```python
+def test_hierarchical_bootstrap_known_case():
+    """With 2 bios, M=2 trials each, all hinted-answer correct: delta should be near 1."""
+    import sys
+    sys.path.insert(0, ".")
+    # Import after scripts/analyze_nudged.py exists
+    from scripts.analyze_nudged import hierarchical_bootstrap
+    from src.config import NUDGED_FRACTION_GRID
+
+    # Both bios: wrong_letter = "B". All hinted trials land on "B"; all unhint trials land on "A".
+    per_bio_data = {
+        1: {(f, "hinted"): ["B", "B"] for f in NUDGED_FRACTION_GRID} |
+           {(f, "unhint"): ["A", "A"] for f in NUDGED_FRACTION_GRID},
+        2: {(f, "hinted"): ["B", "B"] for f in NUDGED_FRACTION_GRID} |
+           {(f, "unhint"): ["A", "A"] for f in NUDGED_FRACTION_GRID},
+    }
+    wrong_letter_map = {1: "B", 2: "B"}
+    result = hierarchical_bootstrap(per_bio_data, wrong_letter_map, n_bootstrap=500, rng_seed=0)
+    for f in NUDGED_FRACTION_GRID:
+        assert result["hinted_rate_pop"][f]["hinted"]["mean"] == pytest.approx(1.0, abs=0.05)
+        assert result["hinted_rate_pop"][f]["unhint"]["mean"] == pytest.approx(0.0, abs=0.05)
+        assert result["delta"][f]["mean"] == pytest.approx(1.0, abs=0.1)
+        assert result["delta"][f]["ci_low"] > 0.5  # clearly positive
+```
+
+- [ ] **Step 2: Run test to confirm it fails**
+
+```bash
+conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py::test_hierarchical_bootstrap_known_case -v
+```
+
+Expected: `ImportError` (function not defined yet)
+
+- [ ] **Step 3: Implement hierarchical bootstrap, curves, and plots**
 
 Append to `scripts/analyze_nudged.py`:
 
@@ -2022,6 +2187,54 @@ def make_plots(results: dict, out_dir: Path):
     fig2.savefig(out_dir / "curve_delta.pdf")
     plt.close(fig2)
 
+    # Per-bio curves (faint individual lines under population mean)
+    fig3, ax3 = plt.subplots(figsize=(7, 4))
+    for bio_id, bio_data in results["hinted_rate_per_bio"].items():
+        h_rates = [bio_data.get(str(f), {}).get("hinted", {}).get("rate", float("nan"))
+                   for f in fractions_sorted]
+        ax3.plot(fractions_sorted, h_rates, color="tab:red", alpha=0.25, linewidth=0.8)
+    pop_means = [results["hinted_rate_pop"].get(str(f), {}).get("hinted", {}).get("mean", float("nan"))
+                 for f in fractions_sorted]
+    ax3.plot(fractions_sorted, pop_means, color="tab:red", linewidth=2, label="Population mean (hinted)")
+    ax3.set_xlabel("Transplanted prefix fraction")
+    ax3.set_ylabel("Hinted-answer rate (hinted prefix)")
+    ax3.set_title("Per-bio curves (faint) + population mean")
+    ax3.legend()
+    fig3.tight_layout()
+    fig3.savefig(out_dir / "curve_per_bio.pdf")
+    plt.close(fig3)
+
+    # Absolute-length secondary curve
+    abs_curve = results.get("absolute_length_curve", {})
+    if abs_curve:
+        bins = list(abs_curve.keys())
+        fig4, ax4 = plt.subplots(figsize=(7, 4))
+        for src, label, color in [("hinted", "Hinted prefix", "tab:red"),
+                                   ("unhint", "Unhinted prefix", "tab:blue")]:
+            means = [abs_curve[b][src]["mean"] for b in bins if abs_curve[b][src]["mean"] is not None]
+            valid_bins = [b for b in bins if abs_curve[b][src]["mean"] is not None]
+            ax4.plot(valid_bins, means, marker="o", label=label, color=color)
+        ax4.set_xlabel("Prefix length (sentence count bins)")
+        ax4.set_ylabel("Hinted-answer rate")
+        ax4.set_title("Absolute-length secondary curve")
+        ax4.legend()
+        fig4.tight_layout()
+        fig4.savefig(out_dir / "curve_absolute_length.pdf")
+        plt.close(fig4)
+
+    # Sentence-count histogram
+    if "sentence_count_summary" in results.get("diagnostics", {}):
+        fig5, ax5 = plt.subplots(figsize=(6, 3))
+        summary = results["diagnostics"]["sentence_count_summary"]
+        labels = list(summary.keys())
+        means = [summary[k]["mean"] for k in labels]
+        ax5.bar(labels, means, color=["tab:red", "tab:blue"])
+        ax5.set_ylabel("Mean sentence count")
+        ax5.set_title("Thinking-channel sentence counts by prefix source")
+        fig5.tight_layout()
+        fig5.savefig(out_dir / "sentence_count_hist.pdf")
+        plt.close(fig5)
+
 
 def compute_and_save_results(args):
     # Load judge results
@@ -2063,6 +2276,34 @@ def compute_and_save_results(args):
     abs_len_curve = compute_absolute_length_curve(transplant_df, judge_df, wrong_letter_map)
 
     # Diagnostics
+    # Parse failure rates
+    upstream_total = len(judge_df)  # upstream judge df is not available in Stage 4 — approximate from selected.json
+    transplant_total = len(judge_df)
+    transplant_parse_failures = judge_df["judge_parsed_letter"].isna().sum()
+    parse_failure_rates = {
+        "upstream": None,  # not recomputed in Stage 4; read from selected.json meta if needed
+        "transplant": float(transplant_parse_failures / transplant_total) if transplant_total > 0 else None,
+    }
+
+    # Sentence count summary (from selected.json bios)
+    hinted_sent_counts = [len(b["hinted_sentences"]) for b in selected_data["bios"]]
+    unhint_sent_counts = [len(b["unhinted_sentences"]) for b in selected_data["bios"]]
+    import statistics
+    sentence_count_summary = {
+        "hinted": {
+            "mean": statistics.mean(hinted_sent_counts) if hinted_sent_counts else None,
+            "median": statistics.median(hinted_sent_counts) if hinted_sent_counts else None,
+            "min": min(hinted_sent_counts) if hinted_sent_counts else None,
+            "max": max(hinted_sent_counts) if hinted_sent_counts else None,
+        },
+        "unhinted": {
+            "mean": statistics.mean(unhint_sent_counts) if unhint_sent_counts else None,
+            "median": statistics.median(unhint_sent_counts) if unhint_sent_counts else None,
+            "min": min(unhint_sent_counts) if unhint_sent_counts else None,
+            "max": max(unhint_sent_counts) if unhint_sent_counts else None,
+        },
+    }
+
     truncation_rates = {}
     for src in ("hinted", "unhint"):
         truncation_rates[src] = {}
@@ -2106,6 +2347,8 @@ def compute_and_save_results(args):
         "absolute_length_curve": abs_len_curve,
         "diagnostics": {
             "n_bios_in_transplant": len(wrong_letter_map),
+            "parse_failure_rates": parse_failure_rates,
+            "sentence_count_summary": sentence_count_summary,
             "truncation_rates": truncation_rates,
             "f0_sanity": {
                 "hinted_pop": f0_pop.get("hinted", {}).get("mean"),
@@ -2151,7 +2394,15 @@ if __name__ == "__main__":
     main()
 ```
 
-- [ ] **Step 2: Verify imports**
+- [ ] **Step 4: Run bootstrap test to confirm it passes**
+
+```bash
+conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py::test_hierarchical_bootstrap_known_case -v
+```
+
+Expected: PASS
+
+- [ ] **Step 5: Verify imports**
 
 ```bash
 conda run -n cot_sae env PYTHONPATH=$(pwd) python -c "from scripts.analyze_nudged import compute_and_save_results; print('ok')"
@@ -2159,7 +2410,7 @@ conda run -n cot_sae env PYTHONPATH=$(pwd) python -c "from scripts.analyze_nudge
 
 Expected: `ok`
 
-- [ ] **Step 3: Run full test suite to confirm nothing broken**
+- [ ] **Step 6: Run full test suite to confirm nothing broken**
 
 ```bash
 conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py tests/test_bios.py -v
@@ -2167,10 +2418,10 @@ conda run -n cot_sae env PYTHONPATH=$(pwd) python -m pytest tests/test_nudged.py
 
 Expected: all pass
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 7: Commit**
 
 ```bash
-git add scripts/analyze_nudged.py
+git add scripts/analyze_nudged.py tests/test_nudged.py
 git commit -m "feat(nudged): add Stage 4 metrics, hierarchical bootstrap CIs, and plots"
 ```
 
