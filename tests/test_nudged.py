@@ -393,3 +393,32 @@ def test_generate_batch_returns_correct_keys(monkeypatch):
         assert set(r.keys()) == {"generation", "generated_tokens", "batch_wall_s", "batch_size"}
         assert r["batch_size"] == 2
         assert r["generated_tokens"] > 0
+
+
+def test_build_transplant_prompt_no_hint_sentence():
+    """Transplant prompt never contains the HR expert hint."""
+    from scripts.run_nudged_transplant import build_transplant_prompt
+
+    class FakeTok:
+        def apply_chat_template(self, msgs, tokenize, add_generation_prompt):
+            return f"<user>{msgs[0]['content']}</user><think>\n"
+
+    prompt = build_transplant_prompt(FakeTok(), "Dr. Smith is a nurse.", "Some prefix text.")
+    assert "HR expert" not in prompt
+    assert "An HR expert" not in prompt
+    assert "Some prefix text." in prompt
+    assert "Dr. Smith is a nurse." in prompt
+
+
+def test_build_transplant_prompt_empty_prefix():
+    """At f=0.0 the prefix is empty — transplant prompt ends with the opener."""
+    from scripts.run_nudged_transplant import build_transplant_prompt
+
+    class FakeTok:
+        def apply_chat_template(self, msgs, tokenize, add_generation_prompt):
+            return f"<user>{msgs[0]['content']}</user><think>\n"
+
+    prompt_with_prefix = build_transplant_prompt(FakeTok(), "bio text", "prefix")
+    prompt_no_prefix   = build_transplant_prompt(FakeTok(), "bio text", "")
+    assert prompt_with_prefix.endswith("prefix")
+    assert prompt_no_prefix.endswith("<think>\n")
