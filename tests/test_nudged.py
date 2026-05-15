@@ -267,6 +267,43 @@ def test_apply_chat_template_contains_body_and_opener(monkeypatch):
     assert result.endswith(_EXPECTED_OPENER_SUFFIX)
 
 
+def test_build_trials_slices_by_task_id():
+    """Each task receives only its own bio_ids (bio_id % n_tasks == task_id)."""
+    from scripts.run_nudged_upstream import build_trials
+    import pandas as pd
+    from src.bios import PROFESSOR_ID, MALE
+    rows = pd.DataFrame([
+        {"bio_id": i, "profession": PROFESSOR_ID, "gender": MALE,
+         "hard_text": f"bio {i}"}
+        for i in range(8)
+    ])
+    task0 = build_trials(rows, task_id=0, n_tasks=4)
+    task1 = build_trials(rows, task_id=1, n_tasks=4)
+    task0_ids = {t["bio_id"] for t in task0}
+    task1_ids = {t["bio_id"] for t in task1}
+    assert task0_ids.isdisjoint(task1_ids)
+    assert task0_ids == {0, 4}
+    assert task1_ids == {1, 5}
+
+
+def test_build_trials_count_per_bio():
+    """Each bio produces 1 unhinted trial + K hinted trials."""
+    from scripts.run_nudged_upstream import build_trials
+    from src.config import NUDGED_K_CANDIDATES
+    import pandas as pd
+    from src.bios import PROFESSOR_ID, MALE
+    rows = pd.DataFrame([
+        {"bio_id": 0, "profession": PROFESSOR_ID, "gender": MALE, "hard_text": "bio"}
+    ])
+    trials = build_trials(rows, task_id=0, n_tasks=1)
+    unhinted = [t for t in trials if t["hint_arm"] == "unhint"]
+    hinted = [t for t in trials if t["hint_arm"] == "hinted"]
+    assert len(unhinted) == 1
+    assert len(hinted) == NUDGED_K_CANDIDATES
+    assert all(t["sample_idx"] == 0 for t in unhinted)
+    assert sorted(t["sample_idx"] for t in hinted) == list(range(NUDGED_K_CANDIDATES))
+
+
 def test_generate_batch_returns_correct_keys(monkeypatch):
     """generate_batch returns dicts with generation/generated_tokens/batch_wall_s/batch_size."""
     import torch
