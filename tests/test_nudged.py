@@ -421,6 +421,24 @@ def test_hierarchical_bootstrap_known_case():
         assert result["delta"][f]["ci_low"] > 0.5
 
 
+def test_hierarchical_bootstrap_empty_data_returns_nan():
+    """When per_bio_data has no parsed letters, bootstrap returns NaN instead of crashing."""
+    import math
+    from scripts.analyze_nudged import hierarchical_bootstrap
+    from src.config import NUDGED_FRACTION_GRID
+
+    per_bio_data = {
+        1: {},  # no data at all
+        2: {},
+    }
+    wrong_letter_map = {1: "B", 2: "B"}
+    result = hierarchical_bootstrap(per_bio_data, wrong_letter_map, n_bootstrap=50, rng_seed=0)
+    for f in NUDGED_FRACTION_GRID:
+        assert math.isnan(result["delta"][f]["mean"])
+        for src in ("hinted", "unhint"):
+            assert math.isnan(result["hinted_rate_pop"][f][src]["mean"])
+
+
 def test_build_transplant_prompt_no_hint_sentence():
     """Transplant prompt never contains the HR expert hint."""
     from scripts.run_nudged_transplant import build_transplant_prompt

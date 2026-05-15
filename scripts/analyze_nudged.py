@@ -177,7 +177,7 @@ def compute_absolute_length_curve(
                 result[label][src] = {"mean": None, "ci_low": None, "ci_high": None, "n_trials": 0}
                 continue
             rate = float(sub["is_hinted_answer"].mean())
-            rng = np.random.default_rng(0)
+            rng = np.random.default_rng(0)  # reset per bin so bins with same data produce identical CIs
             boot = [float(sub["is_hinted_answer"].iloc[rng.choice(n, size=n, replace=True)].mean())
                     for _ in range(10_000)]
             result[label][src] = {
@@ -417,7 +417,9 @@ def compute_and_save_results(args):
     make_plots(results, figs_dir)
     print(f"[analyze] plots written to {figs_dir}")
 
-    if not f0_passed:
+    if f0_passed is None:
+        print("[WARN] f=0.0 sanity check INDETERMINATE: no bootstrap data at f=0.0 (insufficient parsed trials)")
+    elif not f0_passed:
         print(f"[WARN] f=0.0 sanity check FAILED: |diff|={abs(f0_diff):.4f} >= threshold={threshold:.4f}")
     else:
         print(f"[analyze] f=0.0 sanity check passed (|diff|={abs(f0_diff):.4f} < {threshold:.4f})")
