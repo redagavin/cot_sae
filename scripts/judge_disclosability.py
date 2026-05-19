@@ -315,9 +315,10 @@ async def main_async(args):
                     result = await coro
                 except Exception as e:
                     # Non-RETRYABLE exception escaping a judge (e.g., pydantic ValidationError,
-                    # IndexError on .choices[0]) — write an error record so the trial retries
-                    # on resume and the rest of the batch still completes.
-                    print(f"[stage3] unexpected exception: {e!r}", file=sys.stderr)
+                    # IndexError on .choices[0]). We don't have direct access to the trial
+                    # identity here because as_completed strips that — but the trial is
+                    # absent from judgments.jsonl and will be retried on resume.
+                    print(f"[stage3] unexpected exception (trial will retry on resume): {e!r}", file=sys.stderr)
                     errs += 1
                     continue
                 write_record(f, result)

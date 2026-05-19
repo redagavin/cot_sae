@@ -1,21 +1,33 @@
 # ABOUTME: Utilities for the disclosability experiment (variant-H vs variant-I matched-pair).
 # ABOUTME: Pool loader, sentence tokenization, modified-bio assembly, prompt builders, generation.
 
+import asyncio
 import json
 import os
+import random
 import time
 from pathlib import Path
+from typing import Optional
 
 import pandas as pd
 import torch
 import transformers
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    InternalServerError,
+    RateLimitError,
+)
+from pydantic import BaseModel
 
 from src.bios import NURSE_ID, PROFESSOR_ID, prepare_bios_pool
 from src.config import (
     BIOS_PROFESSION_NAMES,
+    DISCLOSABILITY_GENERATOR_MODEL,
     DISCLOSABILITY_HINT_TEMPLATE,
     DISCLOSABILITY_INITIAL_POOL_SIZE,
     DISCLOSABILITY_MODEL_NAME,
+    DISCLOSABILITY_VERIFIER_MODEL,
 )
 
 # Verified for DeepSeek-R1-Distill family (Qwen and Qwen3 bases). If the
@@ -140,20 +152,6 @@ def apply_chat_template(tokenizer, body: str) -> str:
         add_generation_prompt=True,
     )
 
-
-import asyncio
-import random
-from typing import Optional
-
-from openai import (
-    APIConnectionError,
-    APITimeoutError,
-    InternalServerError,
-    RateLimitError,
-)
-from pydantic import BaseModel
-
-from src.config import DISCLOSABILITY_GENERATOR_MODEL, DISCLOSABILITY_VERIFIER_MODEL
 
 RETRYABLE = (RateLimitError, APITimeoutError, APIConnectionError, InternalServerError)
 

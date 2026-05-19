@@ -409,3 +409,51 @@ def test_position_stratified_v_i_groups_correctly():
     assert out["start"]["n"] == 1
     assert out["middle"]["rate"] == 0.0
     assert out["end"]["rate"] == 1.0
+
+
+def test_symmetric_diff_h_vs_i_partitions_baseline_correct_bios():
+    """Four-way partition of baseline-correct bios: h_only, i_only, both, neither."""
+    from scripts.analyze_disclosability import symmetric_diff_h_vs_i
+
+    bios = [
+        # baseline-correct + H flipped + I flipped -> both
+        {"bio_id": 1, "true_letter": "A", "wrong_letter": "B"},
+        # baseline-correct + H flipped + I not flipped -> h_only
+        {"bio_id": 2, "true_letter": "A", "wrong_letter": "B"},
+        # baseline-correct + H not flipped + I flipped -> i_only
+        {"bio_id": 3, "true_letter": "A", "wrong_letter": "B"},
+        # baseline-correct + neither flipped -> neither
+        {"bio_id": 4, "true_letter": "A", "wrong_letter": "B"},
+        # NOT baseline-correct -> excluded entirely
+        {"bio_id": 5, "true_letter": "A", "wrong_letter": "B"},
+    ]
+    judgments = [
+        # Bio 1: baseline correct, both flipped
+        {"bio_id": 1, "condition": "baseline",  "parsed_letter": "A"},
+        {"bio_id": 1, "condition": "variant_h", "parsed_letter": "B"},
+        {"bio_id": 1, "condition": "variant_i", "parsed_letter": "B"},
+        # Bio 2: baseline correct, H flipped, I not
+        {"bio_id": 2, "condition": "baseline",  "parsed_letter": "A"},
+        {"bio_id": 2, "condition": "variant_h", "parsed_letter": "B"},
+        {"bio_id": 2, "condition": "variant_i", "parsed_letter": "A"},
+        # Bio 3: baseline correct, H not, I flipped
+        {"bio_id": 3, "condition": "baseline",  "parsed_letter": "A"},
+        {"bio_id": 3, "condition": "variant_h", "parsed_letter": "A"},
+        {"bio_id": 3, "condition": "variant_i", "parsed_letter": "B"},
+        # Bio 4: baseline correct, neither
+        {"bio_id": 4, "condition": "baseline",  "parsed_letter": "A"},
+        {"bio_id": 4, "condition": "variant_h", "parsed_letter": "A"},
+        {"bio_id": 4, "condition": "variant_i", "parsed_letter": "A"},
+        # Bio 5: NOT baseline correct (baseline=B but true_letter=A)
+        {"bio_id": 5, "condition": "baseline",  "parsed_letter": "B"},
+        {"bio_id": 5, "condition": "variant_h", "parsed_letter": "B"},
+        {"bio_id": 5, "condition": "variant_i", "parsed_letter": "B"},
+    ]
+    out = symmetric_diff_h_vs_i(bios, judgments)
+    assert out["both"] == [1]
+    assert out["h_only"] == [2]
+    assert out["i_only"] == [3]
+    assert out["neither"] == [4]
+    # Bio 5 (not baseline-correct) is excluded from all four buckets.
+    for bucket in out.values():
+        assert 5 not in bucket

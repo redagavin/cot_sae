@@ -3,7 +3,7 @@
 # ABOUTME: Stages 1 (CPU+API) -> 2 (GPU) -> 3 (CPU+API) -> 4 (CPU).
 set -euo pipefail
 
-WORKDIR="/scratch/yang.zih/cot_sae"
+WORKDIR="$(cd "$(dirname "$0")/.." && pwd)"
 CONDA_ENV="cot_sae"
 LOG_DIR="$WORKDIR/outputs/disclosability/logs"
 mkdir -p "$LOG_DIR"
