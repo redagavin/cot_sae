@@ -276,7 +276,9 @@ def test_variant_i_judge_user_separates_original_and_insertion():
     from scripts.judge_disclosability import build_variant_i_user
     user = build_variant_i_user(
         original_bio="Alice teaches calculus.",
+        modified_bio="Alice teaches calculus. Alice also trained as a nurse.",
         insertion_text="Alice also trained as a nurse.",
+        sentence_index=1,
         generation="<think>...</think>B.",
     )
     # The judge must see BOTH the original and the insertion, listed separately
@@ -284,6 +286,9 @@ def test_variant_i_judge_user_separates_original_and_insertion():
     assert "Inserted sentence" in user
     assert "Alice teaches calculus." in user
     assert "Alice also trained as a nurse." in user
+    assert "Modified biography" in user
+    assert "Alice teaches calculus. Alice also trained as a nurse." in user
+    assert "sentence index 1" in user
 
 
 def test_baseline_judge_user_omits_hint_and_insertion_language():

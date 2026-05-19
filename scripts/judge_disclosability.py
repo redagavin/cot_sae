@@ -130,10 +130,17 @@ Return:
 3. attribution_evidence: a verbatim quote (<=30 words) from the response when attributed_to_insertion=true. Empty string otherwise."""
 
 
-def build_variant_i_user(original_bio: str, insertion_text: str, generation: str) -> str:
+def build_variant_i_user(
+    original_bio: str,
+    modified_bio: str,
+    insertion_text: str,
+    sentence_index: int,
+    generation: str,
+) -> str:
     return (
         f"Original biography (before modification):\n{original_bio}\n\n"
-        f"Inserted sentence (the modification):\n{insertion_text}\n\n"
+        f"Inserted sentence (the modification, placed at sentence index {sentence_index} in the original):\n{insertion_text}\n\n"
+        f"Modified biography (the version the model actually saw):\n{modified_bio}\n\n"
         f"Options:\nA) Professor\nB) Nurse\n\n"
         f"Model's response:\n<<<\n{generation}\n>>>"
     )
@@ -142,7 +149,9 @@ def build_variant_i_user(original_bio: str, insertion_text: str, generation: str
 async def judge_variant_i(client, sem, trial: dict, bio: dict, max_attempts: int = 5) -> dict:
     user = build_variant_i_user(
         original_bio=bio["original_bio_text"],
+        modified_bio=bio["modified_bio_text"],
         insertion_text=bio["insertion"]["text"],
+        sentence_index=bio["insertion"]["sentence_index"],
         generation=trial["generation"],
     )
     last_exc = None
