@@ -68,7 +68,7 @@ async def main_async(args):
     # on resume, write meta_stage1_resume_{unix_ts}.json instead of overwriting.
     base_meta = DISCLOSABILITY_DIR / "meta_stage1.json"
     meta_path = (
-        DISCLOSABILITY_DIR / f"meta_stage1_resume_{int(time.time())}.json"
+        DISCLOSABILITY_DIR / f"meta_stage1_resume_{time.time_ns()}.json"
         if base_meta.exists()
         else base_meta
     )

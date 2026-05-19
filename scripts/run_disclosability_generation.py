@@ -89,7 +89,7 @@ def main():
     # Per-stage meta resume convention (spec line 406):
     base_meta = DISCLOSABILITY_DIR / "meta_stage2.json"
     meta_path = (
-        DISCLOSABILITY_DIR / f"meta_stage2_resume_{int(time.time())}.json"
+        DISCLOSABILITY_DIR / f"meta_stage2_resume_{time.time_ns()}.json"
         if base_meta.exists()
         else base_meta
     )
