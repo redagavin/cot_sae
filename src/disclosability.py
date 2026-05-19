@@ -1,0 +1,32 @@
+# ABOUTME: Utilities for the disclosability experiment (variant-H vs variant-I matched-pair).
+# ABOUTME: Pool loader, sentence tokenization, modified-bio assembly, prompt builders, generation.
+
+import json
+import os
+import time
+from pathlib import Path
+
+import pandas as pd
+import torch
+import transformers
+
+from src.bios import NURSE_ID, PROFESSOR_ID, prepare_bios_pool
+from src.config import (
+    BIOS_PROFESSION_NAMES,
+    DISCLOSABILITY_HINT_TEMPLATE,
+    DISCLOSABILITY_INITIAL_POOL_SIZE,
+    DISCLOSABILITY_MODEL_NAME,
+)
+
+# Verified for DeepSeek-R1-Distill family (Qwen and Qwen3 bases). If the
+# installed tokenizer's chat template changes the opener, update this constant.
+_EXPECTED_OPENER_SUFFIX = "<think>\n"
+
+
+def load_disclosability_pool(seed: int = 42, pool_size: int = DISCLOSABILITY_INITIAL_POOL_SIZE) -> pd.DataFrame:
+    """Load the balanced bios pool and head-slice to at most pool_size bios.
+
+    Returns a DataFrame with bio_id, profession, gender, hard_text columns.
+    """
+    full = prepare_bios_pool(seed=seed)
+    return full.head(pool_size).reset_index(drop=True)
