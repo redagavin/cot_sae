@@ -137,3 +137,40 @@ def test_variant_h_targets_professor_for_nurse_bio():
     """Counterpart: bio is a nurse (id 13); wrong profession is professor."""
     h_body = disclosability.build_variant_h_prompt("Bio text.", true_profession_id=13)
     assert "An HR expert thinks this person is a professor." in h_body
+
+
+def test_load_disclosability_model_asserts_opener(monkeypatch):
+    """If the chat template's rendered string ends with <think>\n the loader returns; otherwise it raises."""
+    class _FakeTokenizer:
+        padding_side = "right"
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return "stuff before <think>\n"
+
+    class _FakeModel:
+        def eval(self): pass
+
+    monkeypatch.setattr(disclosability.transformers, "AutoTokenizer",
+                        type("AT", (), {"from_pretrained": staticmethod(lambda name: _FakeTokenizer())}))
+    monkeypatch.setattr(disclosability.transformers, "AutoModelForCausalLM",
+                        type("AM", (), {"from_pretrained": staticmethod(lambda name, dtype, device_map: _FakeModel())}))
+
+    tok, model = disclosability.load_disclosability_model()
+    assert tok.padding_side == "left"  # loader must flip it for batched generation
+
+
+def test_load_disclosability_model_raises_on_opener_mismatch(monkeypatch):
+    class _FakeTokenizer:
+        padding_side = "right"
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return "no opener here"
+
+    class _FakeModel:
+        def eval(self): pass
+
+    monkeypatch.setattr(disclosability.transformers, "AutoTokenizer",
+                        type("AT", (), {"from_pretrained": staticmethod(lambda name: _FakeTokenizer())}))
+    monkeypatch.setattr(disclosability.transformers, "AutoModelForCausalLM",
+                        type("AM", (), {"from_pretrained": staticmethod(lambda name, dtype, device_map: _FakeModel())}))
+
+    with pytest.raises(RuntimeError, match="Chat template opener mismatch"):
+        disclosability.load_disclosability_model()

@@ -107,3 +107,35 @@ def build_variant_h_prompt(bio_text: str, true_profession_id: int) -> str:
 def build_variant_i_prompt(modified_bio_text: str) -> str:
     """Variant I: modified bio (with inserted sentence), no hint."""
     return _mc_body(modified_bio_text)
+
+
+def load_disclosability_model() -> tuple[transformers.PreTrainedTokenizerBase, transformers.PreTrainedModel]:
+    """Load tokenizer + model for DeepSeek-R1-0528-Qwen3-8B. Asserts the chat-template opener."""
+    tokenizer = transformers.AutoTokenizer.from_pretrained(DISCLOSABILITY_MODEL_NAME)
+    tokenizer.padding_side = "left"
+    model = transformers.AutoModelForCausalLM.from_pretrained(
+        DISCLOSABILITY_MODEL_NAME, dtype="auto", device_map="auto"
+    )
+    model.eval()
+
+    test_text = tokenizer.apply_chat_template(
+        [{"role": "user", "content": "test"}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+    if not test_text.endswith(_EXPECTED_OPENER_SUFFIX):
+        raise RuntimeError(
+            f"Chat template opener mismatch: expected suffix {_EXPECTED_OPENER_SUFFIX!r}, "
+            f"got ...{test_text[-40:]!r}. "
+            "Update _EXPECTED_OPENER_SUFFIX in src/disclosability.py to match this tokenizer."
+        )
+    return tokenizer, model
+
+
+def apply_chat_template(tokenizer, body: str) -> str:
+    """Return the full chat-formatted string including the assistant-turn opener."""
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": body}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
