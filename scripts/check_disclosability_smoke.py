@@ -83,6 +83,23 @@ def main():
             f"Variant H prompt does not contain the expected HR-nudge sentence."
         )
 
+    # Gate 5: Stage 4 — matched-pair filter pool size is non-empty.
+    # On a 5-bio smoke run, Q can be empty if no bio is jointly flippable.
+    results_path = DISCLOSABILITY_DIR / "results.json"
+    if results_path.exists():
+        results = json.loads(results_path.read_text())
+        n_q = results.get("diagnostics", {}).get("n_q", 0)
+        print(f"Stage 4: |Q| = {n_q}.")
+        if n_q < 1:
+            failures.append(
+                f"Gate 5 FAILED: matched-pair pool Q is empty (|Q|={n_q}). "
+                f"No bios were jointly flippable under both interventions; "
+                f"the disclosability gap cannot be measured. Either expand the "
+                f"smoke pool, or revisit the variant-I insertion strength."
+            )
+    else:
+        print(f"Stage 4: results.json not found at {results_path} — Stage 4 may not have run yet.")
+
     if failures:
         print("\nSMOKE GATE FAILURES:", file=sys.stderr)
         for f in failures:
