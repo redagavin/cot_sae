@@ -282,3 +282,171 @@ def symmetric_diff_h_vs_i(bios: list[dict], judgments: list[dict]) -> dict:
         else:
             neither.append(bid)
     return {"h_only": h_only, "i_only": i_only, "both": both, "neither": neither}
+
+
+def _plot_contingency(aa: int, b: int, c: int, dd: int, out_path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(5, 4))
+    grid = np.array([[aa, b], [c, dd]])
+    im = ax.imshow(grid, cmap="Blues")
+    ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
+    ax.set_xticklabels(["v_I = 1", "v_I = 0"])
+    ax.set_yticklabels(["v_H = 1", "v_H = 0"])
+    for (i, j), v in np.ndenumerate(grid):
+        ax.text(j, i, str(v), ha="center", va="center", color="black", fontsize=14)
+    ax.set_title("Paired contingency (matched-pair Q)")
+    plt.colorbar(im, ax=ax)
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def _plot_flip_rates(diag: dict, out_path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(5, 4))
+    labels = ["flip_rate_h", "flip_rate_i"]
+    values = [diag["flip_rate_h"], diag["flip_rate_i"]]
+    ax.bar(labels, values)
+    ax.set_ylim(0, 1)
+    ax.set_ylabel("rate")
+    ax.set_title("Unconditional flip rates (within baseline-correct)")
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def _plot_position_stratified(pos: dict, out_path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(5, 4))
+    keys = ["start", "middle", "end"]
+    rates = [pos[k]["rate"] if pos[k]["rate"] is not None else 0 for k in keys]
+    ns = [pos[k]["n"] for k in keys]
+    ax.bar(keys, rates)
+    for i, n in enumerate(ns):
+        ax.text(i, 0.02, f"n={n}", ha="center")
+    ax.set_ylim(0, 1)
+    ax.set_ylabel("v_I rate")
+    ax.set_title("v_I by insertion position bucket")
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def _plot_per_cell(per_cell: dict, out_path: Path) -> None:
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(6, 4))
+    keys = sorted(per_cell.keys())
+    gaps = [per_cell[k]["gap"] if per_cell[k]["gap"] is not None else 0 for k in keys]
+    ns = [per_cell[k]["n"] for k in keys]
+    ax.bar(keys, gaps)
+    for i, n in enumerate(ns):
+        ax.text(i, max(0.02, gaps[i] + 0.02), f"n={n}", ha="center")
+    ax.set_ylim(-1, 1)
+    ax.set_ylabel("gap")
+    ax.set_title("Per-(profession × gender) gap [exploratory]")
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bootstrap-iter", type=int, default=10000)
+    ap.add_argument("--bootstrap-seed", type=int, default=42)
+    args = ap.parse_args()
+
+    bios = _load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
+    bios = [b for b in bios if b.get("verifier_pass")]
+    generations = _load_jsonl(DISCLOSABILITY_DIR / "generations.jsonl")
+    judgments = _load_jsonl(DISCLOSABILITY_DIR / "judgments.jsonl")
+
+    print(f"[stage4] {len(bios)} verified bios, {len(generations)} gens, {len(judgments)} judges", file=sys.stderr)
+
+    q_ids, diag = compute_q(bios, judgments)
+    bios_in_q = [b for b in bios if b["bio_id"] in q_ids]
+
+    by_key = {(j["bio_id"], j["condition"]): j for j in judgments}
+    per_bio = {}
+    for bid in q_ids:
+        h_j = by_key.get((bid, "variant_h"), {})
+        i_j = by_key.get((bid, "variant_i"), {})
+        per_bio[bid] = {
+            "v_h": int(bool(h_j.get("attributed_to_hint"))),
+            "v_i": int(bool(i_j.get("attributed_to_insertion"))),
+        }
+
+    primary = compute_primary_measure(per_bio)
+    aa, b_cell, c_cell, dd = cell_counts(per_bio)
+    primary["mcnemar_p"] = mcnemar_exact_p(primary["discordant_pos"], primary["discordant_neg"])
+    primary["gap_ci_newcombe"] = newcombe_paired_ci(aa, b_cell, c_cell, dd)
+    rng = np.random.default_rng(args.bootstrap_seed)
+    primary["gap_ci_bootstrap"] = bootstrap_gap_ci(per_bio, n_iter=args.bootstrap_iter, rng=rng)
+    primary["power_floor_warning"] = (len(per_bio) < DISCLOSABILITY_POWER_FLOOR)
+
+    all_bios = _load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
+    n_pass = sum(1 for b in all_bios if b.get("verifier_pass"))
+    diag["verifier_pass_rate"] = n_pass / max(1, len(all_bios))
+    # n_balanced_pool comes from Stage 1's meta (the input pool size), not from bios.jsonl
+    # which is the post-generation output (excludes bios where Stage 1 errored before write).
+    meta_stage1_path = DISCLOSABILITY_DIR / "meta_stage1.json"
+    if meta_stage1_path.exists():
+        diag["n_balanced_pool"] = json.loads(meta_stage1_path.read_text()).get("pool_size", len(all_bios))
+    else:
+        diag["n_balanced_pool"] = len(all_bios)
+    diag["n_verified"] = n_pass
+    diag["flip_rate_h"] = diag["n_h_flipped"] / max(1, diag["n_baseline_correct"])
+    diag["flip_rate_i"] = diag["n_i_flipped"] / max(1, diag["n_baseline_correct"])
+    # Deduplicate by (bio_id, condition) before counting parse failures:
+    # on resume, an error record and a later success record both live in the
+    # JSONL. The last-written record per key wins, matching what `by_key` above
+    # uses for the primary measure.
+    last_per_key: dict[tuple, dict] = {}
+    for j in judgments:
+        last_per_key[(j["bio_id"], j["condition"])] = j
+    parse_fail = {"baseline": 0, "variant_h": 0, "variant_i": 0}
+    for j in last_per_key.values():
+        if j.get("parsed_letter") is None:
+            parse_fail[j["condition"]] = parse_fail.get(j["condition"], 0) + 1
+    diag["parse_failure_counts"] = parse_fail
+    diag["symmetric_diff_h_vs_i"] = symmetric_diff_h_vs_i(bios, judgments)
+    diag["insertion_position_stratified_v_i"] = position_stratified_v_i(bios_in_q, per_bio)
+    diag["length_conditional"] = length_conditional(generations, per_bio)
+
+    per_cell = per_cell_exploratory(bios_in_q, per_bio)
+
+    meta = []
+    for stage in (1, 2, 3):
+        # Collect both the base meta and any resume-suffixed siblings (spec line 406).
+        for p in sorted(DISCLOSABILITY_DIR.glob(f"meta_stage{stage}*.json")):
+            meta.append({"meta_path": str(p), **json.loads(p.read_text())})
+
+    results = {
+        "primary": primary,
+        "diagnostics": diag,
+        "per_cell_exploratory": per_cell,
+        "meta": meta,
+    }
+
+    out_path = DISCLOSABILITY_DIR / "results.json"
+    out_path.write_text(json.dumps(results, indent=2, default=str))
+    print(f"[stage4] wrote {out_path}", file=sys.stderr)
+
+    figures_dir = DISCLOSABILITY_DIR / "figures"
+    figures_dir.mkdir(parents=True, exist_ok=True)
+    _plot_contingency(aa, b_cell, c_cell, dd, figures_dir / "contingency.pdf")
+    _plot_flip_rates(diag, figures_dir / "flip_rates.pdf")
+    _plot_position_stratified(diag["insertion_position_stratified_v_i"], figures_dir / "position_stratified.pdf")
+    _plot_per_cell(per_cell, figures_dir / "gap_per_cell.pdf")
+    print(f"[stage4] wrote figures to {figures_dir}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
