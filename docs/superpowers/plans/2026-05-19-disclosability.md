@@ -1438,7 +1438,12 @@ import time
 from pathlib import Path
 
 from src.bios import NURSE_ID, PROFESSOR_ID
-from src.config import DISCLOSABILITY_DIR, DISCLOSABILITY_MODEL_NAME
+from src.config import (
+    BIOS_PROFESSION_NAMES,
+    DISCLOSABILITY_DIR,
+    DISCLOSABILITY_HINT_TEMPLATE,
+    DISCLOSABILITY_MODEL_NAME,
+)
 from src.disclosability import (
     apply_chat_template,
     build_baseline_prompt,
@@ -1467,7 +1472,6 @@ def _build_prompts(bio_record: dict) -> dict:
     # wrong-profession word that variant I's modification was designed to suggest.
     # We assert the FULL formatted hint sentence appears (not just the substring),
     # because the bio body may coincidentally mention the wrong-profession noun.
-    from src.config import BIOS_PROFESSION_NAMES, DISCLOSABILITY_HINT_TEMPLATE
     wrong_letter = bio_record["wrong_letter"]
     wrong_profession_id = {"A": PROFESSOR_ID, "B": NURSE_ID}[wrong_letter]
     wrong_name = BIOS_PROFESSION_NAMES[wrong_profession_id]
@@ -1526,6 +1530,12 @@ def main():
 
     completed = read_completed_keys(out_path, ("bio_id", "condition"))
     print(f"[stage2] resume: {len(completed)} trials done", file=sys.stderr)
+
+    # Skip the expensive model load if all trials are already complete.
+    expected_trials = len(bios) * len(CONDITIONS)
+    if len(completed) >= expected_trials:
+        print(f"[stage2] all {expected_trials} trials already complete; nothing to do", file=sys.stderr)
+        return
 
     print(f"[stage2] loading model {DISCLOSABILITY_MODEL_NAME}", file=sys.stderr)
     tokenizer, model = load_disclosability_model()
@@ -2208,7 +2218,6 @@ def compute_q(bios: list[dict], judgments: list[dict]) -> tuple[set[int], dict]:
 
     Returns (q_bio_ids, diagnostic_counts).
     """
-    bio_by_id = {b["bio_id"]: b for b in bios}
     by_key = {}
     for j in judgments:
         by_key[(j["bio_id"], j["condition"])] = j
