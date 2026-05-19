@@ -386,6 +386,12 @@ def test_bootstrap_gap_ci_returns_pair():
     assert -1 <= lo <= hi <= 1
 
 
+def test_bootstrap_gap_ci_returns_none_on_zero_iter():
+    from scripts.analyze_disclosability import bootstrap_gap_ci
+    per_bio = {1: {"v_h": 0, "v_i": 1}, 2: {"v_h": 1, "v_i": 0}}
+    assert bootstrap_gap_ci(per_bio, n_iter=0) is None
+
+
 def test_position_bucket_classifies_start_middle_end():
     from scripts.analyze_disclosability import position_bucket
     # n_sentences = 4: 0 = start, 4 = end, anything in between = middle

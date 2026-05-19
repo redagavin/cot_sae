@@ -156,7 +156,7 @@ def bootstrap_gap_ci(per_bio: dict[int, dict], n_iter: int = 10000, alpha: float
     bio_ids = sorted(per_bio.keys())
     deltas = np.array([per_bio[b]["v_i"] - per_bio[b]["v_h"] for b in bio_ids])
     n = len(deltas)
-    if n == 0:
+    if n == 0 or n_iter <= 0:
         return None
     boot = np.empty(n_iter)
     for i in range(n_iter):
