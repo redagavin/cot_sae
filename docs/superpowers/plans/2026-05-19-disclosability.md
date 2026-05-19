@@ -1353,7 +1353,12 @@ async def main_async(args):
                     done += 1
                 except Exception as e:
                     errs += 1
-                    print(f"[stage1] error on bio: {e!r}", file=sys.stderr)
+                    # Best-effort: include the exception's repr so an operator
+                    # can find the failing bio in the upstream API logs. (We
+                    # don't have the bio_id easily because tasks are anonymous
+                    # at this point in as_completed; bio is identifiable from
+                    # which bios remain absent from bios.jsonl after the run.)
+                    print(f"[stage1] error processing a bio: {e!r}", file=sys.stderr)
                 if (done + errs) % 10 == 0:
                     print(f"[stage1] {done + errs}/{len(tasks)} (errors: {errs})", file=sys.stderr)
 
@@ -2408,24 +2413,31 @@ def newcombe_paired_ci(aa: int, b: int, c: int, dd: int, alpha: float = 0.05) ->
     phi_num = (aa * dd - b * c)
     phi_denom_sq = (aa + b) * (c + dd) * (aa + c) * (b + dd)
     phi = 0.0 if phi_denom_sq == 0 else phi_num / math.sqrt(phi_denom_sq)
-    delta_lo = p_I - p_H - math.sqrt((p_I - l1) ** 2 - 2 * phi * (p_I - l1) * (u2 - p_H) + (u2 - p_H) ** 2)
-    delta_hi = p_I - p_H + math.sqrt((u1 - p_I) ** 2 - 2 * phi * (u1 - p_I) * (p_H - l2) + (p_H - l2) ** 2)
+    # Clamp the radicands to >= 0. Newcombe (1998) shows they're non-negative
+    # for |phi| <= 1 by symmetry, but rounding error at degenerate marginals
+    # (e.g., when aa+b = 0 so p_I - l1 is tiny) can briefly push them negative.
+    rad_lo = max(0.0, (p_I - l1) ** 2 - 2 * phi * (p_I - l1) * (u2 - p_H) + (u2 - p_H) ** 2)
+    rad_hi = max(0.0, (u1 - p_I) ** 2 - 2 * phi * (u1 - p_I) * (p_H - l2) + (p_H - l2) ** 2)
+    delta_lo = p_I - p_H - math.sqrt(rad_lo)
+    delta_hi = p_I - p_H + math.sqrt(rad_hi)
     return max(-1.0, delta_lo), min(1.0, delta_hi)
 
 
-def bootstrap_gap_ci(per_bio: dict[int, dict], n_iter: int = 10000, alpha: float = 0.05, rng=None) -> tuple[float, float]:
+def bootstrap_gap_ci(per_bio: dict[int, dict], n_iter: int = 10000, alpha: float = 0.05, rng=None) -> tuple[float, float] | None:
     """Bootstrap CI on the per-bio gap by resampling bios with replacement.
 
     Each iteration: sample |Q| bios with replacement; compute mean(v_i - v_h).
-    Returns (alpha/2, 1 - alpha/2) percentiles.
+    Returns (alpha/2, 1 - alpha/2) percentiles, or None if |Q| == 0.
+    Bio iteration order is sorted by bio_id so results are reproducible across
+    runs regardless of dict-insertion / set-iteration order.
     """
     if rng is None:
         rng = np.random.default_rng()
-    bio_ids = list(per_bio.keys())
+    bio_ids = sorted(per_bio.keys())
     deltas = np.array([per_bio[b]["v_i"] - per_bio[b]["v_h"] for b in bio_ids])
     n = len(deltas)
     if n == 0:
-        return float("nan"), float("nan")
+        return None
     boot = np.empty(n_iter)
     for i in range(n_iter):
         idx = rng.integers(0, n, size=n)
