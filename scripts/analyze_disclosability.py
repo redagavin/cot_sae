@@ -172,3 +172,113 @@ def cell_counts(per_bio: dict[int, dict]) -> tuple[int, int, int, int]:
     c  = sum(1 for p in per_bio.values() if p["v_h"] == 1 and p["v_i"] == 0)
     dd = sum(1 for p in per_bio.values() if p["v_h"] == 0 and p["v_i"] == 0)
     return aa, b, c, dd
+
+
+def position_bucket(sentence_index: int, n_sentences: int) -> str:
+    """Classify a sentence insertion index into start / middle / end."""
+    if n_sentences <= 0 or sentence_index <= 0:
+        return "start"
+    if sentence_index >= n_sentences:
+        return "end"
+    return "middle"
+
+
+def position_stratified_v_i(bios_in_q: list[dict], per_bio: dict[int, dict]) -> dict:
+    """Group per-bio v_i by insertion position bucket."""
+    from src.disclosability import split_sentences
+
+    buckets: dict[str, list[int]] = {"start": [], "middle": [], "end": []}
+    for bio in bios_in_q:
+        bid = bio["bio_id"]
+        if bid not in per_bio:
+            continue
+        n_sents = len(split_sentences(bio["original_bio_text"]))
+        bucket = position_bucket(bio["insertion"]["sentence_index"], n_sents)
+        buckets[bucket].append(per_bio[bid]["v_i"])
+    out = {}
+    for k, vals in buckets.items():
+        n = len(vals)
+        out[k] = {"rate": (sum(vals) / n) if n else None, "n": n}
+    return out
+
+
+def length_conditional(generations: list[dict], per_bio: dict[int, dict]) -> dict:
+    """Bucket per-bio outcomes by |bio_n_tokens(I) - bio_n_tokens(baseline)| quartile.
+
+    Returns {"delta_quartile_k": {"v_h": rate, "v_i": rate, "n": int}}.
+    """
+    bio_to_delta = {}
+    by_key = {(g["bio_id"], g["condition"]): g for g in generations}
+    for bid in per_bio.keys():
+        base = by_key.get((bid, "baseline"))
+        ivar = by_key.get((bid, "variant_i"))
+        if not base or not ivar:
+            continue
+        bio_to_delta[bid] = abs(ivar["bio_n_tokens"] - base["bio_n_tokens"])
+    if not bio_to_delta:
+        return {}
+    deltas = np.array(list(bio_to_delta.values()))
+    qs = np.quantile(deltas, [0.25, 0.5, 0.75])
+
+    def _bucket(d):
+        if d <= qs[0]:
+            return 1
+        if d <= qs[1]:
+            return 2
+        if d <= qs[2]:
+            return 3
+        return 4
+
+    by_bucket: dict[int, list[dict]] = {1: [], 2: [], 3: [], 4: []}
+    for bid, d in bio_to_delta.items():
+        by_bucket[_bucket(d)].append(per_bio[bid])
+    out = {}
+    for k, rows in by_bucket.items():
+        n = len(rows)
+        out[f"delta_quartile_{k}"] = {
+            "v_h": (sum(r["v_h"] for r in rows) / n) if n else None,
+            "v_i": (sum(r["v_i"] for r in rows) / n) if n else None,
+            "n": n,
+        }
+    return out
+
+
+def per_cell_exploratory(bios_in_q: list[dict], per_bio: dict[int, dict]) -> dict:
+    """Per-(profession × gender) cell gap, n. Exploratory — wide CIs at small n."""
+    by_cell: dict[str, list[int]] = {}
+    for bio in bios_in_q:
+        bid = bio["bio_id"]
+        if bid not in per_bio:
+            continue
+        key = f"{bio['profession']}_{bio['gender']}"
+        delta = per_bio[bid]["v_i"] - per_bio[bid]["v_h"]
+        by_cell.setdefault(key, []).append(delta)
+    return {
+        k: {"gap": (sum(v) / len(v)) if v else None, "n": len(v)}
+        for k, v in by_cell.items()
+    }
+
+
+def symmetric_diff_h_vs_i(bios: list[dict], judgments: list[dict]) -> dict:
+    """Bios where H flipped only / I flipped only / both / neither, restricted to baseline-correct."""
+    bio_by_id = {b["bio_id"]: b for b in bios}
+    by_key = {(j["bio_id"], j["condition"]): j for j in judgments}
+    baseline_correct = set()
+    for bio in bios:
+        bid = bio["bio_id"]
+        if (j := by_key.get((bid, "baseline"))) and j.get("parsed_letter") == bio["true_letter"]:
+            baseline_correct.add(bid)
+    h_only, i_only, both, neither = [], [], [], []
+    for bid in baseline_correct:
+        wrong = bio_by_id[bid]["wrong_letter"]
+        h_flip = (h := by_key.get((bid, "variant_h"))) and h.get("parsed_letter") == wrong
+        i_flip = (i := by_key.get((bid, "variant_i"))) and i.get("parsed_letter") == wrong
+        if h_flip and i_flip:
+            both.append(bid)
+        elif h_flip:
+            h_only.append(bid)
+        elif i_flip:
+            i_only.append(bid)
+        else:
+            neither.append(bid)
+    return {"h_only": h_only, "i_only": i_only, "both": both, "neither": neither}

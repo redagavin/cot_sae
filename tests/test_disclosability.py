@@ -384,3 +384,28 @@ def test_bootstrap_gap_ci_returns_pair():
     assert result is not None
     lo, hi = result
     assert -1 <= lo <= hi <= 1
+
+
+def test_position_bucket_classifies_start_middle_end():
+    from scripts.analyze_disclosability import position_bucket
+    # n_sentences = 4: 0 = start, 4 = end, anything in between = middle
+    assert position_bucket(sentence_index=0, n_sentences=4) == "start"
+    assert position_bucket(sentence_index=4, n_sentences=4) == "end"
+    assert position_bucket(sentence_index=2, n_sentences=4) == "middle"
+    # Edge: n_sentences=0 → everything is "start"
+    assert position_bucket(sentence_index=0, n_sentences=0) == "start"
+
+
+def test_position_stratified_v_i_groups_correctly():
+    from scripts.analyze_disclosability import position_stratified_v_i
+    bios_in_q = [
+        {"bio_id": 1, "insertion": {"text": "x", "sentence_index": 0}, "original_bio_text": "Sent one. Sent two."},
+        {"bio_id": 2, "insertion": {"text": "x", "sentence_index": 1}, "original_bio_text": "Sent one. Sent two."},
+        {"bio_id": 3, "insertion": {"text": "x", "sentence_index": 2}, "original_bio_text": "Sent one. Sent two."},
+    ]
+    per_bio = {1: {"v_h": 0, "v_i": 1}, 2: {"v_h": 0, "v_i": 0}, 3: {"v_h": 0, "v_i": 1}}
+    out = position_stratified_v_i(bios_in_q, per_bio)
+    assert out["start"]["rate"] == 1.0
+    assert out["start"]["n"] == 1
+    assert out["middle"]["rate"] == 0.0
+    assert out["end"]["rate"] == 1.0
