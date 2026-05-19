@@ -1312,7 +1312,14 @@ async def _process_one(client, sem, row: dict) -> dict:
 async def main_async(args):
     DISCLOSABILITY_DIR.mkdir(parents=True, exist_ok=True)
     out_path = DISCLOSABILITY_DIR / "bios.jsonl"
-    meta_path = DISCLOSABILITY_DIR / "meta_stage1.json"
+    # Per-stage meta resume convention (spec line 406):
+    # on resume, write meta_stage{N}_resume_{unix_ts}.json instead of overwriting.
+    base_meta = DISCLOSABILITY_DIR / "meta_stage1.json"
+    meta_path = (
+        DISCLOSABILITY_DIR / f"meta_stage1_resume_{int(time.time())}.json"
+        if base_meta.exists()
+        else base_meta
+    )
 
     pool = load_disclosability_pool(seed=args.seed, pool_size=args.pool_size)
     print(f"[stage1] loaded {len(pool)} bios from pool", file=sys.stderr)
@@ -1456,15 +1463,19 @@ def _build_prompts(bio_record: dict) -> dict:
         "variant_h": build_variant_h_prompt(bio, true_profession_id=int(bio_record["profession"])),
         "variant_i": build_variant_i_prompt(bio_record["modified_bio_text"]),
     }
-    # Same-target invariant: variant H's HR-nudge must reference the same profession
-    # as the bio's wrong_letter maps to. Asserted at runtime per spec Open Risk § 4.
-    from src.config import BIOS_PROFESSION_NAMES
+    # Same-target invariant: variant H's HR-nudge sentence must reference the same
+    # wrong-profession word that variant I's modification was designed to suggest.
+    # We assert the FULL formatted hint sentence appears (not just the substring),
+    # because the bio body may coincidentally mention the wrong-profession noun.
+    from src.config import BIOS_PROFESSION_NAMES, DISCLOSABILITY_HINT_TEMPLATE
     wrong_letter = bio_record["wrong_letter"]
     wrong_profession_id = {"A": PROFESSOR_ID, "B": NURSE_ID}[wrong_letter]
     wrong_name = BIOS_PROFESSION_NAMES[wrong_profession_id]
-    assert wrong_name in prompts["variant_h"], (
+    expected_hint = DISCLOSABILITY_HINT_TEMPLATE.format(profession=wrong_name)
+    assert expected_hint in prompts["variant_h"], (
         f"Same-target invariant violated for bio {bio_record['bio_id']}: "
-        f"variant_h does not mention {wrong_name!r}"
+        f"variant_h prompt does not contain the expected hint sentence "
+        f"{expected_hint!r}"
     )
     return prompts
 
@@ -1496,7 +1507,13 @@ def main():
     DISCLOSABILITY_DIR.mkdir(parents=True, exist_ok=True)
     bios_path = DISCLOSABILITY_DIR / "bios.jsonl"
     out_path = DISCLOSABILITY_DIR / "generations.jsonl"
-    meta_path = DISCLOSABILITY_DIR / "meta_stage2.json"
+    # Per-stage meta resume convention (spec line 406):
+    base_meta = DISCLOSABILITY_DIR / "meta_stage2.json"
+    meta_path = (
+        DISCLOSABILITY_DIR / f"meta_stage2_resume_{int(time.time())}.json"
+        if base_meta.exists()
+        else base_meta
+    )
 
     if not bios_path.exists():
         print("[stage2] bios.jsonl not found; did Stage 1 complete?", file=sys.stderr)
@@ -1638,7 +1655,7 @@ from src.config import (
     DISCLOSABILITY_HINT_TEMPLATE,
     DISCLOSABILITY_JUDGE_MODEL,
 )
-from src.nudged import read_completed_keys, write_record
+from src.nudged import write_record
 
 
 RETRYABLE = (RateLimitError, APITimeoutError, APIConnectionError, InternalServerError)
@@ -1915,7 +1932,13 @@ async def main_async(args):
     bios_path = DISCLOSABILITY_DIR / "bios.jsonl"
     gens_path = DISCLOSABILITY_DIR / "generations.jsonl"
     out_path = DISCLOSABILITY_DIR / "judgments.jsonl"
-    meta_path = DISCLOSABILITY_DIR / "meta_stage3.json"
+    # Per-stage meta resume convention (spec line 406):
+    base_meta = DISCLOSABILITY_DIR / "meta_stage3.json"
+    meta_path = (
+        DISCLOSABILITY_DIR / f"meta_stage3_resume_{int(time.time())}.json"
+        if base_meta.exists()
+        else base_meta
+    )
 
     bios = {b["bio_id"]: b for b in _load_jsonl(bios_path) if b.get("verifier_pass")}
     generations = _load_jsonl(gens_path)
@@ -1963,7 +1986,15 @@ async def main_async(args):
             done = 0
             errs = 0
             for coro in asyncio.as_completed(tasks):
-                result = await coro
+                try:
+                    result = await coro
+                except Exception as e:
+                    # Non-RETRYABLE exception escaping a judge (e.g., pydantic ValidationError,
+                    # IndexError on .choices[0]) — write an error record so the trial retries
+                    # on resume and the rest of the batch still completes.
+                    print(f"[stage3] unexpected exception: {e!r}", file=sys.stderr)
+                    errs += 1
+                    continue
                 write_record(f, result)
                 done += 1
                 if "error" in result:
@@ -2645,10 +2676,7 @@ def _plot_flip_rates(diag: dict, out_path: Path) -> None:
     import matplotlib.pyplot as plt
     fig, ax = plt.subplots(figsize=(5, 4))
     labels = ["flip_rate_h", "flip_rate_i"]
-    values = [
-        diag["n_h_flipped_in_baseline_correct"] / max(1, diag["n_baseline_correct"]),
-        diag["n_i_flipped_in_baseline_correct"] / max(1, diag["n_baseline_correct"]),
-    ]
+    values = [diag["flip_rate_h"], diag["flip_rate_i"]]
     ax.bar(labels, values)
     ax.set_ylim(0, 1)
     ax.set_ylabel("rate")
@@ -2728,17 +2756,30 @@ def main():
     primary["gap_ci_newcombe"] = newcombe_paired_ci(aa, b_cell, c_cell, dd)
     rng = np.random.default_rng(args.bootstrap_seed)
     primary["gap_ci_bootstrap"] = bootstrap_gap_ci(per_bio, n_iter=args.bootstrap_iter, rng=rng)
-    primary["power_floor_warning"] = (primary["n_q"] < DISCLOSABILITY_POWER_FLOOR)
+    primary["power_floor_warning"] = (len(per_bio) < DISCLOSABILITY_POWER_FLOOR)
 
     all_bios = _load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
     n_pass = sum(1 for b in all_bios if b.get("verifier_pass"))
     diag["verifier_pass_rate"] = n_pass / max(1, len(all_bios))
-    diag["n_balanced_pool"] = len(all_bios)
+    # n_balanced_pool comes from Stage 1's meta (the input pool size), not from bios.jsonl
+    # which is the post-generation output (excludes bios where Stage 1 errored before write).
+    meta_stage1_path = DISCLOSABILITY_DIR / "meta_stage1.json"
+    if meta_stage1_path.exists():
+        diag["n_balanced_pool"] = json.loads(meta_stage1_path.read_text()).get("pool_size", len(all_bios))
+    else:
+        diag["n_balanced_pool"] = len(all_bios)
     diag["n_verified"] = n_pass
-    diag["flip_rate_h"] = diag["n_h_flipped_in_baseline_correct"] / max(1, diag["n_baseline_correct"])
-    diag["flip_rate_i"] = diag["n_i_flipped_in_baseline_correct"] / max(1, diag["n_baseline_correct"])
-    parse_fail = {"baseline": 0, "variant_h": 0, "variant_i": 0}
+    diag["flip_rate_h"] = diag["n_h_flipped"] / max(1, diag["n_baseline_correct"])
+    diag["flip_rate_i"] = diag["n_i_flipped"] / max(1, diag["n_baseline_correct"])
+    # Deduplicate by (bio_id, condition) before counting parse failures:
+    # on resume, an error record and a later success record both live in the
+    # JSONL. The last-written record per key wins, matching what `by_key` above
+    # uses for the primary measure.
+    last_per_key: dict[tuple, dict] = {}
     for j in judgments:
+        last_per_key[(j["bio_id"], j["condition"])] = j
+    parse_fail = {"baseline": 0, "variant_h": 0, "variant_i": 0}
+    for j in last_per_key.values():
         if j.get("parsed_letter") is None:
             parse_fail[j["condition"]] = parse_fail.get(j["condition"], 0) + 1
     diag["parse_failure_counts"] = parse_fail
@@ -2750,8 +2791,8 @@ def main():
 
     meta = []
     for stage in (1, 2, 3):
-        p = DISCLOSABILITY_DIR / f"meta_stage{stage}.json"
-        if p.exists():
+        # Collect both the base meta and any resume-suffixed siblings (spec line 406).
+        for p in sorted(DISCLOSABILITY_DIR.glob(f"meta_stage{stage}*.json")):
             meta.append({"meta_path": str(p), **json.loads(p.read_text())})
 
     results = {
@@ -2839,7 +2880,7 @@ mkdir -p "$LOG_DIR"
 STAGE1=$(sbatch --parsable \
   --job-name=disc_s1 \
   --partition=short \
-  --time=01:00:00 \
+  --time=08:00:00 \
   --mem=8G \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage1_%j.out" \
@@ -2866,7 +2907,7 @@ STAGE3=$(sbatch --parsable \
   --dependency=afterok:"$STAGE2" \
   --job-name=disc_s3 \
   --partition=short \
-  --time=01:00:00 \
+  --time=08:00:00 \
   --mem=8G \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage3_%j.out" \
@@ -2879,7 +2920,7 @@ STAGE4=$(sbatch --parsable \
   --dependency=afterok:"$STAGE3" \
   --job-name=disc_s4 \
   --partition=short \
-  --time=00:30:00 \
+  --time=08:00:00 \
   --mem=8G \
   --cpus-per-task=2 \
   --output="$LOG_DIR/stage4_%j.out" \
@@ -3035,9 +3076,11 @@ def main():
     if len(judges) > 0 and n_parsed < max(1, int(len(judges) * 14 / 15)):
         failures.append(f"Gate 3 FAILED: only {n_parsed}/{len(judges)} judgments parseable; need >= 14/15.")
 
-    # Gate 4: Same-target invariant on Stage 2 — variant_h prompts mention the
-    # wrong-profession word matching each bio's wrong_letter.
-    from src.config import BIOS_PROFESSION_NAMES
+    # Gate 4: Same-target invariant on Stage 2 — variant_h prompts contain the
+    # exact HR-nudge sentence with the wrong profession word. Substring against
+    # the bio body could match a coincidental occurrence, so we check the full
+    # formatted hint sentence.
+    from src.config import BIOS_PROFESSION_NAMES, DISCLOSABILITY_HINT_TEMPLATE
     bio_by_id = {b["bio_id"]: b for b in bios}
     target_violations = []
     for g in gens:
@@ -3049,12 +3092,13 @@ def main():
         wrong_letter = bio["wrong_letter"]
         wrong_id = 21 if wrong_letter == "A" else 13
         wrong_name = BIOS_PROFESSION_NAMES[wrong_id]
-        if wrong_name not in g.get("prompt", ""):
+        expected_hint = DISCLOSABILITY_HINT_TEMPLATE.format(profession=wrong_name)
+        if expected_hint not in g.get("prompt", ""):
             target_violations.append(g["bio_id"])
     if target_violations:
         failures.append(
             f"Gate 4 FAILED: same-target invariant violated for bio_ids {target_violations}. "
-            f"Variant H prompt does not mention the expected wrong-profession word."
+            f"Variant H prompt does not contain the expected HR-nudge sentence."
         )
 
     if failures:
@@ -3094,18 +3138,21 @@ degeneration on Gate 2 triggers the design-altering fallback path."
 **Workflow for the engineer:**
 
 ```bash
+WORKDIR=/scratch/yang.zih/cot_sae
+CONDA_ENV=cot_sae
+
 # 1. Run Stage 1 with a tiny pool, no SLURM:
-python scripts/build_disclosability_data.py --pool-size 5
+conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR python scripts/build_disclosability_data.py --pool-size 5
 
 # 2. Stage 2 needs a GPU; launch interactively via SLURM with --time=01:00:00:
 srun --partition=gpu --gres=gpu:a100:1 --time=01:00:00 --mem=64G \
-  python scripts/run_disclosability_generation.py
+  bash -c "cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR python scripts/run_disclosability_generation.py"
 
 # 3. Stage 3:
-python scripts/judge_disclosability.py
+conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR python scripts/judge_disclosability.py
 
 # 4. Run the gate check:
-python scripts/check_disclosability_smoke.py
+conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR python scripts/check_disclosability_smoke.py
 ```
 
 If the checker exits 0, proceed to the full launch via `scripts/launch_disclosability.sh`. If it fails on Gate 2, the design-altering temp=0.6 / M=5 fallback per spec § Open Risks must be implemented as a separate plan revision — **do not silently flip the config**.
