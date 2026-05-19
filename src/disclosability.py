@@ -22,6 +22,29 @@ from src.config import (
 # installed tokenizer's chat template changes the opener, update this constant.
 _EXPECTED_OPENER_SUFFIX = "<think>\n"
 
+_nlp = None
+
+
+def _get_nlp():
+    """Lazy spaCy load."""
+    import spacy as _spacy
+    global _nlp
+    if _nlp is None:
+        _nlp = _spacy.load("en_core_web_sm")
+    return _nlp
+
+
+def split_sentences(text: str) -> list[tuple[str, int, int]]:
+    """Sentencize text via spaCy en_core_web_sm. Returns [(text, start_char, end_char), ...].
+
+    Returns [] for empty/whitespace-only input.
+    """
+    if not text.strip():
+        return []
+    nlp = _get_nlp()
+    doc = nlp(text)
+    return [(sent.text, sent.start_char, sent.end_char) for sent in doc.sents]
+
 
 def load_disclosability_pool(seed: int = 42, pool_size: int = DISCLOSABILITY_INITIAL_POOL_SIZE) -> pd.DataFrame:
     """Load the balanced bios pool and head-slice to at most pool_size bios.

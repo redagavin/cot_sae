@@ -22,3 +22,40 @@ def test_pool_loader_head_slices_to_pool_size(monkeypatch):
     assert len(result) == 75
     # The slice should preserve the column set
     assert set(result.columns) >= {"bio_id", "profession", "gender", "hard_text"}
+
+
+def test_sentence_split_returns_text_offsets():
+    text = "First sentence. Second one! Third?"
+    sents = disclosability.split_sentences(text)
+    assert len(sents) == 3
+    # Each entry is (text, start_char, end_char)
+    for s in sents:
+        assert isinstance(s, tuple) and len(s) == 3
+        sent_text, start, end = s
+        assert text[start:end] == sent_text
+
+
+def test_sentence_split_empty_returns_empty():
+    assert disclosability.split_sentences("") == []
+    assert disclosability.split_sentences("   ") == []
+
+
+def test_jsonl_resume_reader_drops_trailing_truncated_line(tmp_path):
+    """Reuses src.nudged.read_completed_keys; verify it handles partial trailing lines."""
+    from src.nudged import read_completed_keys
+
+    path = tmp_path / "test.jsonl"
+    path.write_text(
+        '{"bio_id": 1, "condition": "baseline"}\n'
+        '{"bio_id": 1, "condition": "variant_h"}\n'
+        '{"bio_id": 2, "condition": "baseline"\n'  # truncated last line (no closing brace)
+    )
+    keys = read_completed_keys(path, ("bio_id", "condition"))
+    assert keys == {(1, "baseline"), (1, "variant_h")}
+
+
+def test_jsonl_resume_reader_missing_file_returns_empty(tmp_path):
+    from src.nudged import read_completed_keys
+
+    keys = read_completed_keys(tmp_path / "does_not_exist.jsonl", ("bio_id",))
+    assert keys == set()
