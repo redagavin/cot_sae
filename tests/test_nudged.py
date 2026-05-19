@@ -466,3 +466,40 @@ def test_build_transplant_prompt_empty_prefix():
     prompt_no_prefix   = build_transplant_prompt(FakeTok(), "bio text", "")
     assert prompt_with_prefix.endswith("prefix")
     assert prompt_no_prefix.endswith("<think>\n")
+
+
+def test_generate_batch_do_sample_false_passes_no_temp_top_p(monkeypatch):
+    """When do_sample=False, generate() should be called with do_sample=False and
+    without temperature/top_p (greedy decoding is incompatible with sampling kwargs in some HF versions)."""
+    import torch
+    from src import nudged
+
+    captured = {}
+
+    class _FakeTokenizer:
+        eos_token_id = 0
+        def __call__(self, prompts, return_tensors, padding, truncation, add_special_tokens):
+            input_ids = torch.zeros((len(prompts), 4), dtype=torch.long)
+            class _Inputs(dict):
+                def to(self, device): return self
+            return _Inputs({"input_ids": input_ids, "attention_mask": torch.ones_like(input_ids)})
+        def decode(self, suffix, skip_special_tokens):
+            return "decoded"
+
+    class _FakeModel:
+        device = torch.device("cpu")
+        def generate(self, **kwargs):
+            captured.update(kwargs)
+            batch_size = kwargs["input_ids"].shape[0]
+            return torch.zeros((batch_size, 5), dtype=torch.long)
+
+    nudged.generate_batch(
+        _FakeTokenizer(), _FakeModel(),
+        prompts=["x"],
+        seed_offset=0,
+        do_sample=False,
+    )
+    assert captured["do_sample"] is False
+    # Greedy decoding must NOT pass temperature/top_p (some HF versions warn or error otherwise).
+    assert "temperature" not in captured
+    assert "top_p" not in captured

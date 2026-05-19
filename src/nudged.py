@@ -190,28 +190,34 @@ def generate_batch(
     max_new_tokens: int = 4096,
     temperature: float = 0.6,
     top_p: float = 0.95,
+    do_sample: bool = True,
 ) -> list[dict]:
     """Generate one continuation per prompt. Returns list of dicts with
-    generation, generated_tokens, batch_wall_s, batch_size."""
-    torch.manual_seed(seed_offset)
+    generation, generated_tokens, batch_wall_s, batch_size.
+
+    When do_sample=False (greedy), temperature and top_p are ignored.
+    """
+    if do_sample:
+        torch.manual_seed(seed_offset)
     inputs = tokenizer(
         prompts,
         return_tensors="pt",
         padding=True,
         truncation=False,
-        add_special_tokens=False,  # apply_chat_template already adds BOS
+        add_special_tokens=False,
     ).to(model.device)
     input_len = inputs["input_ids"].shape[1]
 
     t0 = time.time()
-    outputs = model.generate(
-        **inputs,
-        do_sample=True,
-        temperature=temperature,
-        top_p=top_p,
+    generate_kwargs = dict(
         max_new_tokens=max_new_tokens,
         pad_token_id=tokenizer.eos_token_id,
+        do_sample=do_sample,
     )
+    if do_sample:
+        generate_kwargs["temperature"] = temperature
+        generate_kwargs["top_p"] = top_p
+    outputs = model.generate(**inputs, **generate_kwargs)
     wall = time.time() - t0
 
     results = []
