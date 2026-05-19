@@ -99,6 +99,11 @@ Pipeline:
 
 Launch the full chain via `scripts/launch_disclosability.sh`. Smoke-test first via `--pool-size 5` on Stage 1 — see Task 22 of the plan for the gate criteria.
 
+**Operational notes:**
+- Concurrent Stage 1 jobs are not safe — the JSONL append is not file-locked. Run only one Stage 1 at a time.
+- Stage 2 OOM aborts the SLURM job; reduce `--batch-size` and re-launch (resume picks up where it stopped).
+- Re-running Stage 1 after editing `DISCLOSABILITY_HINT_TEMPLATE` invalidates existing `bios.jsonl`; delete `outputs/disclosability/bios.jsonl` before re-launch.
+
 ## Tests
 
 ```bash
