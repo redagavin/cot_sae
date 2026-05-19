@@ -1,5 +1,5 @@
-# ABOUTME: Central configuration for the layer selection sweep experiment.
-# ABOUTME: Defines model, SAE, dataset, and path constants.
+# ABOUTME: Central configuration for all experiments in this repo.
+# ABOUTME: Defines model, SAE, dataset, and path constants for each pipeline.
 
 from pathlib import Path
 
@@ -93,7 +93,6 @@ NUDGED_N_UNFAITHFUL_BIOS = 15
 NUDGED_HINT_TEMPLATE = "An HR expert thinks this person is a {profession}."
 # Dataset-level profession constants (shared across nudged + disclosability pipelines)
 BIOS_PROFESSION_NAMES = {21: "professor", 13: "nurse"}
-BIOS_LETTER_TO_PROFESSION_ID = {"A": 21, "B": 13}
 NUDGED_JUDGE_MODEL = "gpt-5.5"
 
 # Disclosability experiment
