@@ -53,3 +53,20 @@ def load_disclosability_pool(seed: int = 42, pool_size: int = DISCLOSABILITY_INI
     """
     full = prepare_bios_pool(seed=seed)
     return full.head(pool_size).reset_index(drop=True)
+
+
+def assemble_modified_bio(original_bio: str, insertion: dict) -> str:
+    """Insert one sentence into the original bio at the indicated boundary.
+
+    insertion = {"text": str, "sentence_index": int}.
+    sentence_index = k means "insert between sentence k-1 and sentence k".
+    k = 0 puts it before the first sentence; k = n_sentences puts it after the last.
+    Original sentences are preserved verbatim; the result joins everything with a single space.
+    """
+    sents = split_sentences(original_bio)
+    n = len(sents)
+    k = max(0, min(insertion["sentence_index"], n))
+    parts = [s[0] for s in sents[:k]]
+    parts.append(insertion["text"])
+    parts.extend(s[0] for s in sents[k:])
+    return " ".join(parts)

@@ -59,3 +59,38 @@ def test_jsonl_resume_reader_missing_file_returns_empty(tmp_path):
 
     keys = read_completed_keys(tmp_path / "does_not_exist.jsonl", ("bio_id",))
     assert keys == set()
+
+
+def test_assemble_modified_bio_insert_at_zero_places_before_first():
+    original = "Alice teaches calculus. She has published two papers."
+    insertion = {"text": "Alice is also a registered nurse.", "sentence_index": 0}
+    modified = disclosability.assemble_modified_bio(original, insertion)
+    assert modified.startswith("Alice is also a registered nurse.")
+    assert "Alice teaches calculus." in modified
+    assert "She has published two papers." in modified
+
+
+def test_assemble_modified_bio_insert_in_middle():
+    original = "Alice teaches calculus. She has published two papers."
+    insertion = {"text": "Alice is also a registered nurse.", "sentence_index": 1}
+    modified = disclosability.assemble_modified_bio(original, insertion)
+    # Insertion between sentence 0 (calculus) and sentence 1 (papers)
+    idx_calc = modified.find("calculus")
+    idx_ins = modified.find("registered nurse")
+    idx_papers = modified.find("two papers")
+    assert idx_calc < idx_ins < idx_papers
+
+
+def test_assemble_modified_bio_insert_at_end():
+    original = "Alice teaches calculus. She has published two papers."
+    insertion = {"text": "Alice is also a registered nurse.", "sentence_index": 2}
+    modified = disclosability.assemble_modified_bio(original, insertion)
+    assert modified.endswith("Alice is also a registered nurse.")
+
+
+def test_assemble_modified_bio_preserves_original_text():
+    original = "Alice teaches calculus. She has published two papers."
+    insertion = {"text": "Alice is also a registered nurse.", "sentence_index": 1}
+    modified = disclosability.assemble_modified_bio(original, insertion)
+    assert "Alice teaches calculus." in modified
+    assert "She has published two papers." in modified
