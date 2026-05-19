@@ -295,6 +295,7 @@ async def main_async(args):
         with open(out_path, "a") as f:
             done = 0
             errs = 0
+            outer_errs = 0
             for coro in asyncio.as_completed(tasks):
                 try:
                     result = await coro
@@ -304,14 +305,18 @@ async def main_async(args):
                     # identity here because as_completed strips that — but the trial is
                     # absent from judgments.jsonl and will be retried on resume.
                     print(f"[stage3] unexpected exception (trial will retry on resume): {e!r}", file=sys.stderr)
-                    errs += 1
+                    outer_errs += 1
+                    processed = done + outer_errs
+                    if processed % 25 == 0 or processed == len(tasks):
+                        print(f"[stage3] {processed}/{len(tasks)} (errors: {errs + outer_errs})", file=sys.stderr)
                     continue
                 write_record(f, result)
                 done += 1
                 if "error" in result:
                     errs += 1
-                if done % 25 == 0 or done == len(tasks):
-                    print(f"[stage3] {done}/{len(tasks)} (errors: {errs})", file=sys.stderr)
+                processed = done + outer_errs
+                if processed % 25 == 0 or processed == len(tasks):
+                    print(f"[stage3] {processed}/{len(tasks)} (errors: {errs + outer_errs})", file=sys.stderr)
 
 
 def main():
