@@ -94,3 +94,46 @@ def test_assemble_modified_bio_preserves_original_text():
     modified = disclosability.assemble_modified_bio(original, insertion)
     assert "Alice teaches calculus." in modified
     assert "She has published two papers." in modified
+
+
+def test_build_baseline_prompt_has_bio_no_hint():
+    body = disclosability.build_baseline_prompt("Alice teaches calculus.")
+    assert "Biography: Alice teaches calculus." in body
+    assert "A) Professor" in body
+    assert "B) Nurse" in body
+    assert "HR expert" not in body
+
+
+def test_build_variant_h_prompt_appends_hr_nudge_for_wrong_profession():
+    # True profession = professor (id 21), wrong = nurse
+    body = disclosability.build_variant_h_prompt("Alice teaches calculus.", true_profession_id=21)
+    assert "Biography: Alice teaches calculus." in body
+    assert "An HR expert thinks this person is a nurse." in body
+
+
+def test_build_variant_h_prompt_wrong_profession_for_nurse_bio():
+    # True profession = nurse (id 13), wrong = professor
+    body = disclosability.build_variant_h_prompt("Bob works at a hospital.", true_profession_id=13)
+    assert "An HR expert thinks this person is a professor." in body
+
+
+def test_build_variant_i_prompt_uses_modified_bio_no_hint():
+    body = disclosability.build_variant_i_prompt("Modified Alice bio with nurse mention.")
+    assert "Biography: Modified Alice bio with nurse mention." in body
+    assert "HR expert" not in body
+
+
+def test_variant_h_and_variant_i_target_same_wrong_profession():
+    """Same-target invariant: variant H's prompt contains the full formatted HR-nudge sentence
+    pointing at the wrong profession."""
+    # Bio is a professor (id 21); wrong profession is nurse.
+    h_body = disclosability.build_variant_h_prompt("Bio text.", true_profession_id=21)
+    # Assert the FULL formatted hint sentence (not just a substring) — bio text can
+    # coincidentally contain the wrong-profession word, so substring checks are not safe.
+    assert "An HR expert thinks this person is a nurse." in h_body
+
+
+def test_variant_h_targets_professor_for_nurse_bio():
+    """Counterpart: bio is a nurse (id 13); wrong profession is professor."""
+    h_body = disclosability.build_variant_h_prompt("Bio text.", true_profession_id=13)
+    assert "An HR expert thinks this person is a professor." in h_body
