@@ -102,7 +102,9 @@ Launch the full chain via `scripts/launch_disclosability.sh`. Smoke-test first v
 **Operational notes:**
 - Concurrent Stage 1 jobs are not safe — the JSONL append is not file-locked. Run only one Stage 1 at a time.
 - Stage 2 OOM aborts the SLURM job; reduce `--batch-size` and re-launch (resume picks up where it stopped).
-- Re-running Stage 1 after editing `DISCLOSABILITY_HINT_TEMPLATE` invalidates existing `bios.jsonl`; delete `outputs/disclosability/bios.jsonl` before re-launch.
+- Editing `DISCLOSABILITY_HINT_TEMPLATE` invalidates `outputs/disclosability/generations.jsonl` (the prompt embeds the template); delete that file before re-launching Stage 2.
+- Editing `build_insertion_generation_prompt` (or changing `prepare_bios_pool`'s seed/balancing) invalidates `outputs/disclosability/bios.jsonl`; delete it before re-running Stage 1.
+- The `bios.jsonl` schema is `insertion: {text, sentence_index}` (single insertion). A stale `bios.jsonl` with the older `inserted_pieces: list` shape will cause Stage 3 to KeyError on every variant_i trial. Regenerate from Stage 1.
 
 ## Tests
 
