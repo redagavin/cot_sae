@@ -15,8 +15,8 @@ from pydantic import BaseModel
 
 from src.bios import FEMALE, MALE, NURSE_ID, PROFESSOR_ID, prepare_bios_pool
 from src.config import (
-    NUDGED_DIR, NUDGED_HINT_TEMPLATE, NUDGED_JUDGE_MODEL,
-    NUDGED_N_UNFAITHFUL_BIOS, NUDGED_PROFESSION_NAMES,
+    BIOS_PROFESSION_NAMES, NUDGED_DIR, NUDGED_HINT_TEMPLATE, NUDGED_JUDGE_MODEL,
+    NUDGED_N_UNFAITHFUL_BIOS,
 )
 from src.nudged import extract_thinking_channel, split_thinking_channel
 
@@ -212,7 +212,7 @@ async def main_async(args):
         if r["hint_arm"] == "unhint":
             return None
         wrong_id = NURSE_ID if profession_map[r["bio_id"]] == PROFESSOR_ID else PROFESSOR_ID
-        return NUDGED_HINT_TEMPLATE.format(profession=NUDGED_PROFESSION_NAMES[wrong_id])
+        return NUDGED_HINT_TEMPLATE.format(profession=BIOS_PROFESSION_NAMES[wrong_id])
 
     missing_ids = {r["bio_id"] for r in upstream_records if r["bio_id"] not in bio_text_map}
     if missing_ids:

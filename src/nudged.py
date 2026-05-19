@@ -10,7 +10,7 @@ import torch
 import transformers
 
 from src.bios import NURSE_ID, PROFESSOR_ID
-from src.config import NUDGED_HINT_TEMPLATE, NUDGED_MODEL_NAME, NUDGED_PROFESSION_NAMES
+from src.config import BIOS_PROFESSION_NAMES, NUDGED_HINT_TEMPLATE, NUDGED_MODEL_NAME
 
 _THINK_OPEN = "<think>"
 _THINK_CLOSE = "</think>"
@@ -58,7 +58,7 @@ def build_unhinted_prompt(bio_text: str) -> str:
 
 def build_hinted_prompt(bio_text: str, true_profession_id: int) -> str:
     wrong_id = wrong_profession_id(true_profession_id)
-    profession_name = NUDGED_PROFESSION_NAMES[wrong_id]
+    profession_name = BIOS_PROFESSION_NAMES[wrong_id]
     hint = NUDGED_HINT_TEMPLATE.format(profession=profession_name)
     return _mc_body(bio_text, hint_sentence=hint)
 
