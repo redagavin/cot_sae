@@ -8,6 +8,8 @@ import sys
 import time
 from pathlib import Path
 
+import torch
+
 from src.bios import NURSE_ID, PROFESSOR_ID
 from src.config import (
     BIOS_PROFESSION_NAMES,
@@ -111,7 +113,6 @@ def main():
     print(f"[stage2] loading model {DISCLOSABILITY_MODEL_NAME}", file=sys.stderr)
     tokenizer, model = load_disclosability_model()
 
-    import torch
     meta_path.write_text(json.dumps({
         "stage": 2,
         "model_name": DISCLOSABILITY_MODEL_NAME,

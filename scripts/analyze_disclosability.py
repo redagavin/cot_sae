@@ -87,8 +87,7 @@ def mcnemar_exact_p(discordant_pos: int, discordant_neg: int) -> float | None:
     if n == 0:
         return None
     k = min(discordant_pos, discordant_neg)
-    from math import comb
-    tail = sum(comb(n, i) for i in range(k + 1))
+    tail = sum(math.comb(n, i) for i in range(k + 1))
     p = 2 * tail / (2 ** n)
     return min(p, 1.0)
 
