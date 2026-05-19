@@ -86,6 +86,19 @@ bash scripts/launch_nudged.sh
 
 Design and limitations: see `docs/superpowers/specs/2026-05-12-nudged-reasoning-bios-design.md`.
 
+### 5. Disclosability experiment (`scripts/launch_disclosability.sh`)
+
+Behavioral experiment measuring the within-bio matched-pair verbalization gap between a separable HR-expert nudge (variant H) and a surgically modified bio (variant I) on `LabHC/bias_in_bios` under `deepseek-ai/DeepSeek-R1-0528-Qwen3-8B`. See `docs/superpowers/specs/2026-05-19-disclosability-design.md` for the full design.
+
+Pipeline:
+
+1. `scripts/build_disclosability_data.py` — Stage 1: GPT-5.5 generates one surgical insertion per bio, GPT-5.5 cold-context verifies. Writes `outputs/disclosability/bios.jsonl`.
+2. `scripts/run_disclosability_generation.py` — Stage 2: greedy generation of three conditions (baseline / variant H / variant I) per verified bio on the 8B model. Writes `outputs/disclosability/generations.jsonl`.
+3. `scripts/judge_disclosability.py` — Stage 3: three judges (baseline parse-only, variant H attribution, variant I attribution). Writes `outputs/disclosability/judgments.jsonl`.
+4. `scripts/analyze_disclosability.py` — Stage 4: matched-pair filter Q, primary measure (gap + McNemar + Newcombe + bootstrap), diagnostics, plots. Writes `outputs/disclosability/results.json` and `outputs/disclosability/figures/`.
+
+Launch the full chain via `scripts/launch_disclosability.sh`. Smoke-test first via `--pool-size 5` on Stage 1 — see Task 22 of the plan for the gate criteria.
+
 ## Tests
 
 ```bash
