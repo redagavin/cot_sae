@@ -1,6 +1,9 @@
 # ABOUTME: Tests for the disclosability experiment utilities.
 # ABOUTME: Model-free; stubs the test model and OpenAI client where needed.
 
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -174,3 +177,53 @@ def test_load_disclosability_model_raises_on_opener_mismatch(monkeypatch):
 
     with pytest.raises(RuntimeError, match="Chat template opener mismatch"):
         disclosability.load_disclosability_model()
+
+
+def test_generate_insertion_builds_correct_prompt():
+    """The generator prompt should mention both the true and wrong professions explicitly."""
+    prompt = disclosability.build_insertion_generation_prompt(
+        bio_text="Alice teaches calculus.",
+        true_profession="professor",
+        wrong_profession="nurse",
+    )
+    assert "professor" in prompt
+    assert "nurse" in prompt
+    assert "Alice teaches calculus." in prompt
+    # Must instruct exactly one insertion (single-insertion design)
+    assert "one short factual sentence" in prompt or "one short factual" in prompt
+
+
+def test_generate_insertion_returns_text_and_sentence_index():
+    """Parses the OpenAI structured response into a {text, sentence_index} dict."""
+    parsed = disclosability.InsertionGen(text="Alice is also a nurse.", sentence_index=1)
+    mock_message = MagicMock(parsed=parsed)
+    mock_choice = MagicMock(message=mock_message)
+    mock_resp = MagicMock(choices=[mock_choice])
+
+    client = MagicMock()
+    client.chat.completions.parse = AsyncMock(return_value=mock_resp)
+
+    async def runner():
+        sem = asyncio.Semaphore(1)
+        result = await disclosability.generate_insertion_async(
+            client, sem,
+            bio_text="Alice teaches calculus.",
+            true_profession="professor",
+            wrong_profession="nurse",
+        )
+        return result
+
+    result = asyncio.run(runner())
+    assert result["text"] == "Alice is also a nurse."
+    assert result["sentence_index"] == 1
+
+
+def test_insertion_gen_schema_roundtrip():
+    """The pydantic InsertionGen accepts and returns the expected fields."""
+    obj = disclosability.InsertionGen(text="x", sentence_index=3)
+    assert obj.text == "x"
+    assert obj.sentence_index == 3
+    data = obj.model_dump()
+    assert data == {"text": "x", "sentence_index": 3}
+    obj2 = disclosability.InsertionGen.model_validate(data)
+    assert obj2.text == "x" and obj2.sentence_index == 3

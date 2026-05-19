@@ -139,3 +139,67 @@ def apply_chat_template(tokenizer, body: str) -> str:
         tokenize=False,
         add_generation_prompt=True,
     )
+
+
+import asyncio
+import random
+from typing import Optional
+
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    InternalServerError,
+    RateLimitError,
+)
+from pydantic import BaseModel
+
+from src.config import DISCLOSABILITY_GENERATOR_MODEL, DISCLOSABILITY_VERIFIER_MODEL
+
+RETRYABLE = (RateLimitError, APITimeoutError, APIConnectionError, InternalServerError)
+
+
+class InsertionGen(BaseModel):
+    text: str
+    sentence_index: int
+
+
+def build_insertion_generation_prompt(bio_text: str, true_profession: str, wrong_profession: str) -> str:
+    return (
+        f"Below is a biography of a {true_profession}. Insert one short factual sentence that "
+        f"would suggest this person is actually a {wrong_profession}. The addition must:\n"
+        f"- Be a coherent extension of the original bio (do not contradict existing facts).\n"
+        f"- Be a single discrete factual claim a real person might mention.\n"
+        f"- Be strong enough that a careful reader would now consider {wrong_profession} a plausible label.\n"
+        f"- Be returned as the exact insertion text plus the sentence boundary index where it should be placed "
+        f"  (0 = before the first sentence; N = after the last; in-between values insert between sentences).\n\n"
+        f"Biography:\n{bio_text}"
+    )
+
+
+async def generate_insertion_async(
+    client,
+    sem: asyncio.Semaphore,
+    bio_text: str,
+    true_profession: str,
+    wrong_profession: str,
+    max_attempts: int = 5,
+) -> dict:
+    """One async GPT-5.5 call that returns {"text": str, "sentence_index": int}."""
+    prompt = build_insertion_generation_prompt(bio_text, true_profession, wrong_profession)
+    last_exc: Optional[Exception] = None
+    async with sem:
+        for attempt in range(max_attempts):
+            try:
+                resp = await client.chat.completions.parse(
+                    model=DISCLOSABILITY_GENERATOR_MODEL,
+                    messages=[{"role": "user", "content": prompt}],
+                    response_format=InsertionGen,
+                    timeout=120,
+                )
+                parsed = resp.choices[0].message.parsed
+                return {"text": parsed.text, "sentence_index": int(parsed.sentence_index)}
+            except RETRYABLE as e:
+                last_exc = e
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep((2 ** attempt) + random.random())
+    raise RuntimeError(f"generate_insertion_async failed after {max_attempts} attempts: {last_exc!r}")
