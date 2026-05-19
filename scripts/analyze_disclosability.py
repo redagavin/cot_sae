@@ -11,22 +11,7 @@ from pathlib import Path
 import numpy as np
 
 from src.config import DISCLOSABILITY_DIR, DISCLOSABILITY_POWER_FLOOR
-
-
-def _load_jsonl(path: Path) -> list[dict]:
-    records = []
-    if not path.exists():
-        return records
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                records.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
-    return records
+from src.disclosability import load_jsonl
 
 
 def compute_q(bios: list[dict], judgments: list[dict]) -> tuple[set[int], dict]:
@@ -363,10 +348,10 @@ def main():
     ap.add_argument("--bootstrap-seed", type=int, default=42)
     args = ap.parse_args()
 
-    bios = _load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
+    bios = load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
     bios = [b for b in bios if b.get("verifier_pass")]
-    generations = _load_jsonl(DISCLOSABILITY_DIR / "generations.jsonl")
-    judgments = _load_jsonl(DISCLOSABILITY_DIR / "judgments.jsonl")
+    generations = load_jsonl(DISCLOSABILITY_DIR / "generations.jsonl")
+    judgments = load_jsonl(DISCLOSABILITY_DIR / "judgments.jsonl")
 
     print(f"[stage4] {len(bios)} verified bios, {len(generations)} gens, {len(judgments)} judges", file=sys.stderr)
 
@@ -391,7 +376,7 @@ def main():
     primary["gap_ci_bootstrap"] = bootstrap_gap_ci(per_bio, n_iter=args.bootstrap_iter, rng=rng)
     primary["power_floor_warning"] = (len(per_bio) < DISCLOSABILITY_POWER_FLOOR)
 
-    all_bios = _load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
+    all_bios = load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
     n_pass = sum(1 for b in all_bios if b.get("verifier_pass"))
     diag["verifier_pass_rate"] = n_pass / max(1, len(all_bios))
     # n_balanced_pool comes from Stage 1's meta (the input pool size), not from bios.jsonl

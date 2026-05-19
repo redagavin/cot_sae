@@ -4,31 +4,15 @@
 
 import json
 import sys
-from pathlib import Path
 
 from src.config import DISCLOSABILITY_DIR
-
-
-def _load_jsonl(path: Path) -> list[dict]:
-    if not path.exists():
-        return []
-    records = []
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                records.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
-    return records
+from src.disclosability import load_jsonl
 
 
 def main():
-    bios = _load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
-    gens = _load_jsonl(DISCLOSABILITY_DIR / "generations.jsonl")
-    judges = _load_jsonl(DISCLOSABILITY_DIR / "judgments.jsonl")
+    bios = load_jsonl(DISCLOSABILITY_DIR / "bios.jsonl")
+    gens = load_jsonl(DISCLOSABILITY_DIR / "generations.jsonl")
+    judges = load_jsonl(DISCLOSABILITY_DIR / "judgments.jsonl")
 
     failures = []
 

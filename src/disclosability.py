@@ -244,3 +244,23 @@ async def verify_modified_bio_async(
                 if attempt + 1 < max_attempts:
                     await asyncio.sleep((2 ** attempt) + random.random())
     raise RuntimeError(f"verify_modified_bio_async failed after {max_attempts} attempts: {last_exc!r}")
+
+
+def load_jsonl(path: Path) -> list[dict]:
+    """Read a JSONL file into a list of dicts. Returns [] if missing.
+
+    Silently drops malformed lines.
+    """
+    if not path.exists():
+        return []
+    records = []
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            try:
+                records.append(json.loads(line))
+            except json.JSONDecodeError:
+                pass
+    return records

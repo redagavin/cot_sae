@@ -27,6 +27,7 @@ from src.config import (
     DISCLOSABILITY_HINT_TEMPLATE,
     DISCLOSABILITY_JUDGE_MODEL,
 )
+from src.disclosability import load_jsonl
 from src.nudged import write_record
 
 
@@ -246,22 +247,6 @@ async def judge_baseline(client, sem, trial: dict, bio: dict, max_attempts: int 
 _JUDGES = {"baseline": judge_baseline, "variant_h": judge_variant_h, "variant_i": judge_variant_i}
 
 
-def _load_jsonl(path: Path) -> list[dict]:
-    records = []
-    if not path.exists():
-        return records
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                records.append(json.loads(line))
-            except json.JSONDecodeError:
-                pass
-    return records
-
-
 async def main_async(args):
     bios_path = DISCLOSABILITY_DIR / "bios.jsonl"
     gens_path = DISCLOSABILITY_DIR / "generations.jsonl"
@@ -274,8 +259,8 @@ async def main_async(args):
         else base_meta
     )
 
-    bios = {b["bio_id"]: b for b in _load_jsonl(bios_path) if b.get("verifier_pass")}
-    generations = _load_jsonl(gens_path)
+    bios = {b["bio_id"]: b for b in load_jsonl(bios_path) if b.get("verifier_pass")}
+    generations = load_jsonl(gens_path)
     print(f"[stage3] {len(bios)} verified bios, {len(generations)} generations", file=sys.stderr)
 
     # Resume: only treat a record as "done" if it has no error. Error records
