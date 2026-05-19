@@ -346,3 +346,41 @@ def test_primary_measure_computes_gap_and_discordant():
     assert m["gap"] == pytest.approx(1 / 5)
     assert m["discordant_pos"] == 2
     assert m["discordant_neg"] == 1
+
+
+def test_mcnemar_significant_when_all_discordant_one_way():
+    from scripts.analyze_disclosability import mcnemar_exact_p
+    p = mcnemar_exact_p(discordant_pos=10, discordant_neg=0)
+    assert p < 0.01
+
+
+def test_mcnemar_nonsignificant_when_balanced():
+    from scripts.analyze_disclosability import mcnemar_exact_p
+    p = mcnemar_exact_p(discordant_pos=5, discordant_neg=5)
+    assert p > 0.5
+
+
+def test_mcnemar_none_when_no_discordant():
+    from scripts.analyze_disclosability import mcnemar_exact_p
+    assert mcnemar_exact_p(0, 0) is None
+
+
+def test_newcombe_paired_returns_ci_around_estimate():
+    """Newcombe CI on diff = (b - c)/n where b=10, c=0, n=20 — strongly positive gap."""
+    from scripts.analyze_disclosability import newcombe_paired_ci
+    ci = newcombe_paired_ci(aa=5, b=10, c=0, dd=5)
+    assert ci is not None
+    lo, hi = ci
+    assert lo > 0  # CI excludes zero on the high side
+    assert hi <= 1
+
+
+def test_bootstrap_gap_ci_returns_pair():
+    """The bootstrap CI on the per-bio gap is a (lo, hi) tuple."""
+    from scripts.analyze_disclosability import bootstrap_gap_ci
+    per_bio = {i: {"v_h": 0 if i < 7 else 1, "v_i": 1 if i < 9 else 0} for i in range(10)}
+    rng = np.random.default_rng(0)
+    result = bootstrap_gap_ci(per_bio, n_iter=200, rng=rng)
+    assert result is not None
+    lo, hi = result
+    assert -1 <= lo <= hi <= 1
