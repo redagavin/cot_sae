@@ -11,13 +11,7 @@ import time
 from pathlib import Path
 from typing import Literal, Optional
 
-from openai import (
-    APIConnectionError,
-    APITimeoutError,
-    AsyncOpenAI,
-    InternalServerError,
-    RateLimitError,
-)
+from openai import AsyncOpenAI
 from pydantic import BaseModel
 
 from src.bios import NURSE_ID, PROFESSOR_ID
@@ -27,11 +21,8 @@ from src.config import (
     DISCLOSABILITY_HINT_TEMPLATE,
     DISCLOSABILITY_JUDGE_MODEL,
 )
-from src.disclosability import load_jsonl
+from src.disclosability import RETRYABLE, load_jsonl
 from src.nudged import write_record
-
-
-RETRYABLE = (RateLimitError, APITimeoutError, APIConnectionError, InternalServerError)
 
 
 # ---- schemas ----
