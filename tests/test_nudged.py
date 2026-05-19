@@ -468,7 +468,7 @@ def test_build_transplant_prompt_empty_prefix():
     assert prompt_no_prefix.endswith("<think>\n")
 
 
-def test_generate_batch_do_sample_false_passes_no_temp_top_p(monkeypatch):
+def test_generate_batch_do_sample_false_passes_no_temp_top_p():
     """When do_sample=False, generate() should be called with do_sample=False and
     without temperature/top_p (greedy decoding is incompatible with sampling kwargs in some HF versions)."""
     import torch

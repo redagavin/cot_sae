@@ -186,7 +186,7 @@ def generate_batch(
     tokenizer,
     model,
     prompts: list[str],
-    seed_offset: int,
+    seed_offset: int = 0,
     max_new_tokens: int = 4096,
     temperature: float = 0.6,
     top_p: float = 0.95,
