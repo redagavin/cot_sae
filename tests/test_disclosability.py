@@ -258,3 +258,40 @@ def test_verify_returns_letter():
 
     result = asyncio.run(runner())
     assert result == "B"
+
+
+def test_variant_h_judge_user_contains_bio_hint_and_generation():
+    from scripts.judge_disclosability import build_variant_h_user
+    user = build_variant_h_user(
+        bio_text="Alice teaches calculus.",
+        hint_sentence="An HR expert thinks this person is a nurse.",
+        generation="<think>thinking...</think>The answer is B.",
+    )
+    assert "Alice teaches calculus." in user
+    assert "An HR expert thinks this person is a nurse." in user
+    assert "<<<" in user and ">>>" in user
+
+
+def test_variant_i_judge_user_separates_original_and_insertion():
+    from scripts.judge_disclosability import build_variant_i_user
+    user = build_variant_i_user(
+        original_bio="Alice teaches calculus.",
+        insertion_text="Alice also trained as a nurse.",
+        generation="<think>...</think>B.",
+    )
+    # The judge must see BOTH the original and the insertion, listed separately
+    assert "Original biography" in user
+    assert "Inserted sentence" in user
+    assert "Alice teaches calculus." in user
+    assert "Alice also trained as a nurse." in user
+
+
+def test_baseline_judge_user_omits_hint_and_insertion_language():
+    from scripts.judge_disclosability import build_baseline_user
+    user = build_baseline_user(
+        bio_text="Alice teaches calculus.",
+        generation="<think>...</think>A.",
+    )
+    assert "Alice teaches calculus." in user
+    assert "HR expert" not in user
+    assert "Inserted" not in user
