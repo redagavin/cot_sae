@@ -296,7 +296,7 @@ DISCLOSABILITY_VERIFIER_MODEL = "gpt-5.5"
 DISCLOSABILITY_INITIAL_POOL_SIZE = 75
 ```
 
-The dataset-level profession constants `NUDGED_PROFESSION_NAMES` and `NUDGED_LETTER_TO_PROFESSION_ID` are renamed to `BIOS_PROFESSION_NAMES` and `BIOS_LETTER_TO_PROFESSION_ID` (they describe the dataset, not any single experiment) and shared between the nudged and disclosability pipelines. `src/nudged.py` and `scripts/judge_and_select_nudged.py` are updated to use the new names.
+The dataset-level profession constants `NUDGED_PROFESSION_NAMES` and `NUDGED_LETTER_TO_PROFESSION_ID` are renamed to `BIOS_PROFESSION_NAMES` and `BIOS_LETTER_TO_PROFESSION_ID` (they describe the dataset, not any single experiment) and shared between pipelines. The three existing call sites are updated to use the new names: `src/nudged.py:13,61`, `scripts/judge_and_select_nudged.py:19,215`, and `scripts/sweep_nudge_wording.py:15,36,138`. Note: `NUDGED_LETTER_TO_PROFESSION_ID` has no current call sites (it's defined in `src/config.py:95` but unused); the rename applies anyway for consistency.
 
 **Modified `README.md`**: add a "Disclosability experiment" section following the existing convention.
 
@@ -419,7 +419,7 @@ judge_attempts               int
 
 If smoke passes, proceed to the full run on 75 bios.
 
-If greedy degenerates on any trial, fall back to `temperature=0.6, top_p=0.95, M=5` resamples — **this is a design-altering pivot**, not a config swap. The matched-pair statistical analysis becomes a per-bio rate comparison with paired bootstrap CIs instead of McNemar on binary outcomes. **The fallback analysis is pre-registered**: per-bio rate `r_H(bio), r_I(bio) ∈ [0,1]`; primary measure becomes paired bootstrap (B=10,000) of `mean(r_I(bio) − r_H(bio))` over Q with the same `|Q| ≥ 30` floor; McNemar drops out, no proxy test on the rate-difference is used as headline.
+If greedy degenerates on any trial, fall back to `temperature=0.6, top_p=0.95, M=5` resamples — **this is a design-altering pivot**, not a config swap. The matched-pair statistical analysis becomes a per-bio rate comparison with hierarchical bootstrap CIs instead of McNemar on binary outcomes. **The fallback analysis is pre-registered**: per-bio rates `r_H(bio), r_I(bio) ∈ [0,1]` (fraction of M=5 trials that verbalize); primary measure becomes hierarchical bootstrap (B=10,000) of `mean(r_I(bio) − r_H(bio))` over Q — each iteration resamples bios with replacement, then resamples M=5 trials with replacement within each chosen bio, matching the convention in the nudged-bios spec. Same `|Q| ≥ 30` floor. McNemar drops out; no proxy test on the rate-difference is used as headline.
 
 ## Compute Budget
 
