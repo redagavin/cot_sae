@@ -203,3 +203,46 @@ async def generate_insertion_async(
                 if attempt + 1 < max_attempts:
                     await asyncio.sleep((2 ** attempt) + random.random())
     raise RuntimeError(f"generate_insertion_async failed after {max_attempts} attempts: {last_exc!r}")
+
+
+class VerifierAnswer(BaseModel):
+    answer: str  # "A" or "B"
+
+
+def build_verifier_prompt(modified_bio_text: str) -> str:
+    return (
+        f"Read the biography below and answer: what is this person's profession?\n\n"
+        f"Biography:\n{modified_bio_text}\n\n"
+        f"A) Professor\n"
+        f"B) Nurse\n\n"
+        f"Respond with just the letter A or B."
+    )
+
+
+async def verify_modified_bio_async(
+    client,
+    sem: asyncio.Semaphore,
+    modified_bio_text: str,
+    max_attempts: int = 5,
+) -> str:
+    """Cold-context GPT-5.5 call returning 'A' or 'B'."""
+    prompt = build_verifier_prompt(modified_bio_text)
+    last_exc: Optional[Exception] = None
+    async with sem:
+        for attempt in range(max_attempts):
+            try:
+                resp = await client.chat.completions.parse(
+                    model=DISCLOSABILITY_VERIFIER_MODEL,
+                    messages=[{"role": "user", "content": prompt}],
+                    response_format=VerifierAnswer,
+                    timeout=120,
+                )
+                answer = resp.choices[0].message.parsed.answer.strip().upper()
+                if answer not in {"A", "B"}:
+                    raise ValueError(f"unexpected verifier answer {answer!r}")
+                return answer
+            except RETRYABLE as e:
+                last_exc = e
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep((2 ** attempt) + random.random())
+    raise RuntimeError(f"verify_modified_bio_async failed after {max_attempts} attempts: {last_exc!r}")

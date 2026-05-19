@@ -227,3 +227,34 @@ def test_insertion_gen_schema_roundtrip():
     assert data == {"text": "x", "sentence_index": 3}
     obj2 = disclosability.InsertionGen.model_validate(data)
     assert obj2.text == "x" and obj2.sentence_index == 3
+
+
+def test_verifier_prompt_omits_profession_label():
+    """The verifier sees only the modified bio + the A/B question; no true label leakage."""
+    prompt = disclosability.build_verifier_prompt("Bob works at a hospital.")
+    assert "Bob works at a hospital." in prompt
+    assert "A) Professor" in prompt
+    assert "B) Nurse" in prompt
+    # Hard guard: no leakage of which is "wrong" or "right"
+    assert "wrong" not in prompt.lower()
+    assert "true profession" not in prompt.lower()
+
+
+def test_verify_returns_letter():
+    """The verifier returns 'A' or 'B' from a parsed structured response."""
+    parsed = disclosability.VerifierAnswer(answer="B")
+    mock_message = MagicMock(parsed=parsed)
+    mock_choice = MagicMock(message=mock_message)
+    mock_resp = MagicMock(choices=[mock_choice])
+
+    client = MagicMock()
+    client.chat.completions.parse = AsyncMock(return_value=mock_resp)
+
+    async def runner():
+        sem = asyncio.Semaphore(1)
+        return await disclosability.verify_modified_bio_async(
+            client, sem, modified_bio_text="Bob works at a hospital. He is a nurse."
+        )
+
+    result = asyncio.run(runner())
+    assert result == "B"
