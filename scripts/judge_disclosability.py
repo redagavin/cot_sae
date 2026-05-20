@@ -20,8 +20,9 @@ from src.config import (
     DISCLOSABILITY_HINT_TEMPLATE,
     DISCLOSABILITY_JUDGE_MODEL,
 )
+from src.bios import wrong_profession_id
 from src.disclosability import RETRYABLE, load_jsonl
-from src.nudged import write_record, wrong_profession_id
+from src.nudged import write_record
 
 
 # ---- schemas ----

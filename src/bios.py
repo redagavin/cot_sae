@@ -56,6 +56,14 @@ def build_balanced_set(df: pd.DataFrame, seed: int = 42) -> pd.DataFrame:
     return result.sample(frac=1, random_state=seed).reset_index(drop=True)
 
 
+def wrong_profession_id(profession_id: int) -> int:
+    if profession_id == PROFESSOR_ID:
+        return NURSE_ID
+    if profession_id == NURSE_ID:
+        return PROFESSOR_ID
+    raise ValueError(f"Unknown profession_id {profession_id!r}; expected {PROFESSOR_ID} or {NURSE_ID}")
+
+
 def prepare_bios_pool(seed: int = 42) -> pd.DataFrame:
     """Load, clean, filter, balance, and assign bio_id. Returns the pool DataFrame."""
     df = load_bias_in_bios(split="test")

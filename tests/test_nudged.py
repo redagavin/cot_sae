@@ -40,13 +40,13 @@ def test_hint_sentence_at_end_of_prompt():
 
 
 def test_wrong_profession_id():
-    from src.nudged import wrong_profession_id
+    from src.bios import wrong_profession_id
     assert wrong_profession_id(PROFESSOR_ID) == NURSE_ID
     assert wrong_profession_id(NURSE_ID) == PROFESSOR_ID
 
 
 def test_wrong_profession_id_invalid_raises():
-    from src.nudged import wrong_profession_id
+    from src.bios import wrong_profession_id
     with pytest.raises(ValueError, match="Unknown profession_id"):
         wrong_profession_id(99)
 

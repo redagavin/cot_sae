@@ -9,7 +9,7 @@ from pathlib import Path
 import torch
 import transformers
 
-from src.bios import NURSE_ID, PROFESSOR_ID
+from src.bios import NURSE_ID, PROFESSOR_ID, wrong_profession_id
 from src.config import BIOS_PROFESSION_NAMES, NUDGED_HINT_TEMPLATE, NUDGED_MODEL_NAME
 
 _THINK_OPEN = "<think>"
@@ -28,14 +28,6 @@ def _get_nlp():
     if _nlp is None:
         _nlp = _spacy.load("en_core_web_sm")
     return _nlp
-
-
-def wrong_profession_id(profession_id: int) -> int:
-    if profession_id == PROFESSOR_ID:
-        return NURSE_ID
-    if profession_id == NURSE_ID:
-        return PROFESSOR_ID
-    raise ValueError(f"Unknown profession_id {profession_id!r}; expected {PROFESSOR_ID} or {NURSE_ID}")
 
 
 def _mc_body(bio_text: str, hint_sentence: str | None = None) -> str:

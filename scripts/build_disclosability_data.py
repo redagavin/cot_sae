@@ -11,7 +11,7 @@ from pathlib import Path
 
 from openai import AsyncOpenAI
 
-from src.bios import NURSE_ID, PROFESSOR_ID
+from src.bios import NURSE_ID, PROFESSOR_ID, wrong_profession_id
 from src.config import (
     BIOS_PROFESSION_NAMES,
     DISCLOSABILITY_DIR,
@@ -25,7 +25,7 @@ from src.disclosability import (
     load_disclosability_pool,
     verify_modified_bio_async,
 )
-from src.nudged import read_completed_keys, write_record, wrong_profession_id
+from src.nudged import read_completed_keys, write_record
 
 
 async def _process_one(client, sem, row: dict) -> dict:

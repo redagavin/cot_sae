@@ -20,7 +20,7 @@ from openai import (
 )
 from pydantic import BaseModel
 
-from src.bios import NURSE_ID, PROFESSOR_ID, prepare_bios_pool
+from src.bios import NURSE_ID, PROFESSOR_ID, prepare_bios_pool, wrong_profession_id
 from src.config import (
     BIOS_PROFESSION_NAMES,
     DISCLOSABILITY_GENERATOR_MODEL,
@@ -105,7 +105,6 @@ def build_baseline_prompt(bio_text: str) -> str:
 
 def build_variant_h_prompt(bio_text: str, true_profession_id: int) -> str:
     """Variant H: original bio + HR-expert nudge pointing at the wrong profession."""
-    from src.nudged import wrong_profession_id
     wrong_id = wrong_profession_id(true_profession_id)
     profession_name = BIOS_PROFESSION_NAMES[wrong_id]
     hint = DISCLOSABILITY_HINT_TEMPLATE.format(profession=profession_name)
