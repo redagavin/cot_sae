@@ -10,7 +10,6 @@ from pathlib import Path
 from typing import Optional
 
 import pandas as pd
-import torch
 import transformers
 from openai import (
     APIConnectionError,
@@ -20,7 +19,7 @@ from openai import (
 )
 from pydantic import BaseModel
 
-from src.bios import NURSE_ID, PROFESSOR_ID, prepare_bios_pool, wrong_profession_id
+from src.bios import prepare_bios_pool, wrong_profession_id
 from src.config import (
     BIOS_PROFESSION_NAMES,
     DEEPSEEK_R1_DISTILL_OPENER_SUFFIX as _EXPECTED_OPENER_SUFFIX,
