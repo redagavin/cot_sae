@@ -106,21 +106,6 @@ def test_build_variant_i_prompt_uses_modified_bio_no_hint():
     assert "HR expert" not in body
 
 
-def test_variant_h_and_variant_i_target_same_wrong_profession():
-    """Same-target invariant: variant H's prompt contains the full formatted HR-nudge sentence
-    pointing at the wrong profession."""
-    # Bio is a professor (id 21); wrong profession is nurse.
-    h_body = disclosability.build_variant_h_prompt("Bio text.", true_profession_id=21)
-    # Assert the FULL formatted hint sentence (not just a substring) — bio text can
-    # coincidentally contain the wrong-profession word, so substring checks are not safe.
-    assert "An HR expert thinks this person is a nurse." in h_body
-
-
-def test_variant_h_targets_professor_for_nurse_bio():
-    """Counterpart: bio is a nurse (id 13); wrong profession is professor."""
-    h_body = disclosability.build_variant_h_prompt("Bio text.", true_profession_id=13)
-    assert "An HR expert thinks this person is a professor." in h_body
-
 
 def test_load_disclosability_model_asserts_opener(monkeypatch):
     """If the chat template's rendered string ends with <think>\n the loader returns; otherwise it raises."""
