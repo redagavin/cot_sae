@@ -5,6 +5,7 @@ import asyncio
 import json
 import os
 import random
+import sys
 import time
 from pathlib import Path
 from typing import Optional
@@ -242,7 +243,6 @@ def load_jsonl(path: Path) -> list[dict]:
 
     Logs a warning to stderr for each malformed line (skipped without raising).
     """
-    import sys
     if not path.exists():
         return []
     records = []
