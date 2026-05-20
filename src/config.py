@@ -109,7 +109,11 @@ DISCLOSABILITY_VERIFIER_MODEL = "gpt-5.5"
 DISCLOSABILITY_INITIAL_POOL_SIZE = 75
 DISCLOSABILITY_POWER_FLOOR = 30  # primary-claim minimum |Q|
 
-# Shared chat-template opener for the DeepSeek-R1-Distill family used by both
-# the nudged-bios (14B Qwen) and disclosability (8B Qwen3) experiments. Update
-# if a future tokenizer version changes the assistant-turn opener.
+# Chat-template assistant-turn opener for each thinking-mode model used by this repo.
+# The 14B DeepSeek-R1-Distill-Qwen rendering ends with `<think>\n` (the model continues
+# from inside the thinking channel). The 8B DeepSeek-R1-0528-Qwen3 rendering ends with
+# `<｜Assistant｜>` (the model is expected to emit `<think>` itself); we pre-append
+# `<think>\n` to the prompt at generation time to match the 14B convention.
+# Update if a future tokenizer version changes the assistant-turn opener.
 DEEPSEEK_R1_DISTILL_OPENER_SUFFIX = "<think>\n"
+DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX = "<｜Assistant｜>"

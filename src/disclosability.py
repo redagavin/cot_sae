@@ -21,7 +21,7 @@ from pydantic import BaseModel
 from src.bios import prepare_bios_pool, wrong_profession_id
 from src.config import (
     BIOS_PROFESSION_NAMES,
-    DEEPSEEK_R1_DISTILL_OPENER_SUFFIX as _EXPECTED_OPENER_SUFFIX,
+    DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX as _EXPECTED_OPENER_SUFFIX,
     DISCLOSABILITY_GENERATOR_MODEL,
     DISCLOSABILITY_HINT_TEMPLATE,
     DISCLOSABILITY_INITIAL_POOL_SIZE,
@@ -129,18 +129,24 @@ def load_disclosability_model() -> tuple[transformers.PreTrainedTokenizerBase, t
         raise RuntimeError(
             f"Chat template opener mismatch: expected suffix {_EXPECTED_OPENER_SUFFIX!r}, "
             f"got ...{test_text[-40:]!r}. "
-            "Update DEEPSEEK_R1_DISTILL_OPENER_SUFFIX in src/config.py to match this tokenizer."
+            "Update DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX in src/config.py to match this tokenizer."
         )
     return tokenizer, model
 
 
 def apply_chat_template(tokenizer, body: str) -> str:
-    """Return the full chat-formatted string including the assistant-turn opener."""
-    return tokenizer.apply_chat_template(
+    """Return the full chat-formatted string with `<think>\n` appended.
+
+    The 8B Qwen3 chat template renders to ...<｜Assistant｜>; the model does not
+    reliably emit `<think>` on its own, so we pre-append it to the prompt to
+    force the thinking channel (matching the 14B's chat-template convention).
+    """
+    rendered = tokenizer.apply_chat_template(
         [{"role": "user", "content": body}],
         tokenize=False,
         add_generation_prompt=True,
     )
+    return rendered + "<think>\n"
 
 
 RETRYABLE = (RateLimitError, APITimeoutError, APIConnectionError, InternalServerError)

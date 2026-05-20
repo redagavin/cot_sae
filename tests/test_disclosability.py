@@ -108,11 +108,11 @@ def test_build_variant_i_prompt_uses_modified_bio_no_hint():
 
 
 def test_load_disclosability_model_asserts_opener(monkeypatch):
-    """If the chat template's rendered string ends with <think>\n the loader returns; otherwise it raises."""
+    """If the chat template's rendered string ends with the expected suffix the loader returns; otherwise it raises."""
     class _FakeTokenizer:
         padding_side = "right"
         def apply_chat_template(self, messages, tokenize, add_generation_prompt):
-            return "stuff before <think>\n"
+            return "stuff before <｜Assistant｜>"
 
     class _FakeModel:
         def eval(self): pass
