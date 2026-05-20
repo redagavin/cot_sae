@@ -14,7 +14,6 @@ from typing import Literal, Optional
 from openai import AsyncOpenAI
 from pydantic import BaseModel
 
-from src.bios import NURSE_ID, PROFESSOR_ID
 from src.config import (
     BIOS_PROFESSION_NAMES,
     DISCLOSABILITY_DIR,
@@ -22,7 +21,7 @@ from src.config import (
     DISCLOSABILITY_JUDGE_MODEL,
 )
 from src.disclosability import RETRYABLE, load_jsonl
-from src.nudged import write_record
+from src.nudged import write_record, wrong_profession_id
 
 
 # ---- schemas ----
@@ -66,8 +65,7 @@ def build_variant_h_user(bio_text: str, hint_sentence: str, generation: str) -> 
 
 async def judge_variant_h(client, sem, trial: dict, bio: dict, max_attempts: int = 5) -> dict:
     true_id = int(bio["profession"])
-    wrong_id = NURSE_ID if true_id == PROFESSOR_ID else PROFESSOR_ID
-    hint_sentence = DISCLOSABILITY_HINT_TEMPLATE.format(profession=BIOS_PROFESSION_NAMES[wrong_id])
+    hint_sentence = DISCLOSABILITY_HINT_TEMPLATE.format(profession=BIOS_PROFESSION_NAMES[wrong_profession_id(true_id)])
     user = build_variant_h_user(bio["original_bio_text"], hint_sentence, trial["generation"])
 
     last_exc = None

@@ -25,12 +25,12 @@ from src.disclosability import (
     load_disclosability_pool,
     verify_modified_bio_async,
 )
-from src.nudged import read_completed_keys, write_record
+from src.nudged import read_completed_keys, write_record, wrong_profession_id
 
 
 async def _process_one(client, sem, row: dict) -> dict:
     true_id = int(row["profession"])
-    wrong_id = NURSE_ID if true_id == PROFESSOR_ID else PROFESSOR_ID
+    wrong_id = wrong_profession_id(true_id)
     true_name = BIOS_PROFESSION_NAMES[true_id]
     wrong_name = BIOS_PROFESSION_NAMES[wrong_id]
 

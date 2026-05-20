@@ -105,12 +105,8 @@ def build_baseline_prompt(bio_text: str) -> str:
 
 def build_variant_h_prompt(bio_text: str, true_profession_id: int) -> str:
     """Variant H: original bio + HR-expert nudge pointing at the wrong profession."""
-    if true_profession_id == PROFESSOR_ID:
-        wrong_id = NURSE_ID
-    elif true_profession_id == NURSE_ID:
-        wrong_id = PROFESSOR_ID
-    else:
-        raise ValueError(f"Unknown profession_id {true_profession_id!r}")
+    from src.nudged import wrong_profession_id
+    wrong_id = wrong_profession_id(true_profession_id)
     profession_name = BIOS_PROFESSION_NAMES[wrong_id]
     hint = DISCLOSABILITY_HINT_TEMPLATE.format(profession=profession_name)
     return _mc_body(bio_text, hint_sentence=hint)
