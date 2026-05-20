@@ -245,18 +245,19 @@ async def verify_modified_bio_async(
 def load_jsonl(path: Path) -> list[dict]:
     """Read a JSONL file into a list of dicts. Returns [] if missing.
 
-    Silently drops malformed lines.
+    Logs a warning to stderr for each malformed line (skipped without raising).
     """
+    import sys
     if not path.exists():
         return []
     records = []
     with open(path) as f:
-        for line in f:
+        for line_no, line in enumerate(f, start=1):
             line = line.strip()
             if not line:
                 continue
             try:
                 records.append(json.loads(line))
             except json.JSONDecodeError:
-                pass
+                print(f"[warn] malformed JSON line {line_no} in {path}, skipping", file=sys.stderr)
     return records
