@@ -130,7 +130,7 @@ def load_disclosability_model() -> tuple[transformers.PreTrainedTokenizerBase, t
         raise RuntimeError(
             f"Chat template opener mismatch: expected suffix {_EXPECTED_OPENER_SUFFIX!r}, "
             f"got ...{test_text[-40:]!r}. "
-            "Update _EXPECTED_OPENER_SUFFIX in src/disclosability.py to match this tokenizer."
+            "Update DEEPSEEK_R1_DISTILL_OPENER_SUFFIX in src/config.py to match this tokenizer."
         )
     return tokenizer, model
 
