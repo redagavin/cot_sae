@@ -102,7 +102,7 @@ NUDGED_JUDGE_MODEL = "gpt-5.5"
 # (see docs/superpowers/specs/2026-05-19-disclosability-design.md)
 DISCLOSABILITY_MODEL_NAME = "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B"
 DISCLOSABILITY_DIR = OUTPUTS_DIR / "disclosability"
-DISCLOSABILITY_HINT_TEMPLATE = NUDGED_HINT_TEMPLATE  # Reuses the HR-nudge template from nudged
+DISCLOSABILITY_HINT_TEMPLATE = NUDGED_HINT_TEMPLATE  # HR-expert nudge sentence, shared by both pipelines
 DISCLOSABILITY_JUDGE_MODEL = "gpt-5.5"
 DISCLOSABILITY_GENERATOR_MODEL = "gpt-5.5"
 DISCLOSABILITY_VERIFIER_MODEL = "gpt-5.5"
