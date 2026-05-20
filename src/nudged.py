@@ -10,14 +10,10 @@ import torch
 import transformers
 
 from src.bios import NURSE_ID, PROFESSOR_ID, wrong_profession_id
-from src.config import BIOS_PROFESSION_NAMES, NUDGED_HINT_TEMPLATE, NUDGED_MODEL_NAME
+from src.config import BIOS_PROFESSION_NAMES, DEEPSEEK_R1_DISTILL_OPENER_SUFFIX as _EXPECTED_OPENER_SUFFIX, NUDGED_HINT_TEMPLATE, NUDGED_MODEL_NAME
 
 _THINK_OPEN = "<think>"
 _THINK_CLOSE = "</think>"
-
-# Verified against deepseek-ai/DeepSeek-R1-Distill-Qwen-14B at implementation time.
-# Update this constant if the installed tokenizer version changes the opener.
-_EXPECTED_OPENER_SUFFIX = "<think>\n"
 
 _nlp = None
 

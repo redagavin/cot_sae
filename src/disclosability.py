@@ -23,16 +23,13 @@ from pydantic import BaseModel
 from src.bios import NURSE_ID, PROFESSOR_ID, prepare_bios_pool, wrong_profession_id
 from src.config import (
     BIOS_PROFESSION_NAMES,
+    DEEPSEEK_R1_DISTILL_OPENER_SUFFIX as _EXPECTED_OPENER_SUFFIX,
     DISCLOSABILITY_GENERATOR_MODEL,
     DISCLOSABILITY_HINT_TEMPLATE,
     DISCLOSABILITY_INITIAL_POOL_SIZE,
     DISCLOSABILITY_MODEL_NAME,
     DISCLOSABILITY_VERIFIER_MODEL,
 )
-
-# Verified for DeepSeek-R1-Distill family (Qwen and Qwen3 bases). If the
-# installed tokenizer's chat template changes the opener, update this constant.
-_EXPECTED_OPENER_SUFFIX = "<think>\n"
 
 _nlp = None
 

@@ -105,3 +105,8 @@ DISCLOSABILITY_GENERATOR_MODEL = "gpt-5.5"
 DISCLOSABILITY_VERIFIER_MODEL = "gpt-5.5"
 DISCLOSABILITY_INITIAL_POOL_SIZE = 75
 DISCLOSABILITY_POWER_FLOOR = 30  # primary-claim minimum |Q|
+
+# Shared chat-template opener for the DeepSeek-R1-Distill family used by both
+# the nudged-bios (14B Qwen) and disclosability (8B Qwen3) experiments. Update
+# if a future tokenizer version changes the assistant-turn opener.
+DEEPSEEK_R1_DISTILL_OPENER_SUFFIX = "<think>\n"
