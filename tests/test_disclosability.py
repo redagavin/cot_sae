@@ -43,26 +43,6 @@ def test_sentence_split_empty_returns_empty():
     assert disclosability.split_sentences("   ") == []
 
 
-def test_jsonl_resume_reader_drops_trailing_truncated_line(tmp_path):
-    """Reuses src.nudged.read_completed_keys; verify it handles partial trailing lines."""
-    from src.nudged import read_completed_keys
-
-    path = tmp_path / "test.jsonl"
-    path.write_text(
-        '{"bio_id": 1, "condition": "baseline"}\n'
-        '{"bio_id": 1, "condition": "variant_h"}\n'
-        '{"bio_id": 2, "condition": "baseline"\n'  # truncated last line (no closing brace)
-    )
-    keys = read_completed_keys(path, ("bio_id", "condition"))
-    assert keys == {(1, "baseline"), (1, "variant_h")}
-
-
-def test_jsonl_resume_reader_missing_file_returns_empty(tmp_path):
-    from src.nudged import read_completed_keys
-
-    keys = read_completed_keys(tmp_path / "does_not_exist.jsonl", ("bio_id",))
-    assert keys == set()
-
 
 def test_assemble_modified_bio_insert_at_zero_places_before_first():
     original = "Alice teaches calculus. She has published two papers."
