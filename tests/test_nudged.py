@@ -1,9 +1,6 @@
 # ABOUTME: Tests for the nudged-reasoning experiment utilities.
 # ABOUTME: All tests are model-free; tokenizer is stubbed where needed.
 
-import json
-import os
-
 import pytest
 
 from src.bios import PROFESSOR_ID, NURSE_ID
