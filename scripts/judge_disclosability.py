@@ -256,20 +256,11 @@ async def main_async(args):
     # are retried on the next run (mirrors scripts/judge_with_llm.py resume policy).
     completed: set[tuple] = set()
     error_count = 0
-    if out_path.exists():
-        with open(out_path) as f:
-            for line in f:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    r = json.loads(line)
-                except json.JSONDecodeError:
-                    continue
-                if "error" in r:
-                    error_count += 1
-                    continue
-                completed.add((r["bio_id"], r["condition"]))
+    for r in load_jsonl(out_path):
+        if "error" in r:
+            error_count += 1
+            continue
+        completed.add((r["bio_id"], r["condition"]))
     todo = [t for t in generations if (t["bio_id"], t["condition"]) not in completed and t["bio_id"] in bios]
     print(f"[stage3] resume: {len(completed)} succeeded, {error_count} errored (will retry), {len(todo)} todo", file=sys.stderr)
 
