@@ -16,6 +16,24 @@ def main():
 
     failures = []
 
+    # Stage-output presence checks: every later stage's gate is vacuously
+    # satisfied when its input file is empty/missing (because the inner sum/
+    # comparison short-circuits on a zero-length list). Without these
+    # presence checks an operator who runs Stage 1 alone and then the smoke
+    # checker would see "ALL SMOKE GATES PASSED" — a false green light.
+    # The bios check is implicit in Gate 1 (`n_verified < 3` already covers
+    # an empty bios.jsonl); we need analogous explicit checks for Stages 2/3.
+    if bios and not gens:
+        failures.append(
+            "Stage 2 has not run: generations.jsonl is empty or missing. "
+            "Smoke check cannot pass until Stage 2 emits trials."
+        )
+    if gens and not judges:
+        failures.append(
+            "Stage 3 has not run: judgments.jsonl is empty or missing. "
+            "Smoke check cannot pass until Stage 3 emits judgments."
+        )
+
     # Gate 1: Stage 1 ≥ 3/5 modified bios pass verification.
     n_verified = sum(1 for b in bios if b.get("verifier_pass"))
     print(f"Stage 1: {n_verified}/{len(bios)} bios verified.")
