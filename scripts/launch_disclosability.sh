@@ -33,7 +33,7 @@ STAGE2=$(sbatch --parsable \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage2_%j.out" \
   --error="$LOG_DIR/stage2_%j.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 python scripts/run_disclosability_generation.py")
+  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 python scripts/run_disclosability_generation.py --max-new-tokens 8192")
 echo "[launch] stage 2 jobid: $STAGE2"
 
 # Stage 3: judge (API only; CPU)
