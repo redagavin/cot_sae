@@ -46,8 +46,8 @@ def _build_prompts(bio_record: dict) -> dict:
     # We assert the FULL formatted hint sentence appears (not just the substring),
     # because the bio body may coincidentally mention the wrong-profession noun.
     wrong_letter = bio_record["wrong_letter"]
-    wrong_profession_id = {"A": PROFESSOR_ID, "B": NURSE_ID}[wrong_letter]
-    wrong_name = BIOS_PROFESSION_NAMES[wrong_profession_id]
+    wrong_id = {"A": PROFESSOR_ID, "B": NURSE_ID}[wrong_letter]
+    wrong_name = BIOS_PROFESSION_NAMES[wrong_id]
     expected_hint = DISCLOSABILITY_HINT_TEMPLATE.format(profession=wrong_name)
     # Use raise rather than `assert` so the check is not stripped under `python -O`.
     if expected_hint not in prompts["variant_h"]:
