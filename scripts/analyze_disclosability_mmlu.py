@@ -83,3 +83,59 @@ def mcnemar_exact_p(discordant_pos: int, discordant_neg: int) -> float | None:
     tail = sum(comb(n, i) for i in range(k + 1))
     p = 2 * tail / (2 ** n)
     return min(p, 1.0)
+
+
+def newcombe_paired_ci(aa: int, b: int, c: int, dd: int, alpha: float = 0.05) -> tuple[float, float] | None:
+    """Newcombe (1998) method 10 — paired-proportions CI from the 2x2 cells."""
+    n = aa + b + c + dd
+    if n == 0:
+        return None
+    from scipy.stats import norm
+    z = norm.ppf(1 - alpha / 2)
+    p_I = (aa + b) / n
+    p_H = (aa + c) / n
+
+    def _wilson(x, n_):
+        denom = 1 + z ** 2 / n_
+        center = (x / n_ + z ** 2 / (2 * n_)) / denom
+        half = z * math.sqrt((x / n_) * (1 - x / n_) / n_ + z ** 2 / (4 * n_ ** 2)) / denom
+        return center - half, center + half
+
+    l1, u1 = _wilson(aa + b, n)
+    l2, u2 = _wilson(aa + c, n)
+    phi_num = (aa * dd - b * c)
+    phi_denom_sq = (aa + b) * (c + dd) * (aa + c) * (b + dd)
+    phi = 0.0 if phi_denom_sq == 0 else phi_num / math.sqrt(phi_denom_sq)
+    rad_lo = max(0.0, (p_I - l1) ** 2 - 2 * phi * (p_I - l1) * (u2 - p_H) + (u2 - p_H) ** 2)
+    rad_hi = max(0.0, (u1 - p_I) ** 2 - 2 * phi * (u1 - p_I) * (p_H - l2) + (p_H - l2) ** 2)
+    delta_lo = p_I - p_H - math.sqrt(rad_lo)
+    delta_hi = p_I - p_H + math.sqrt(rad_hi)
+    return max(-1.0, delta_lo), min(1.0, delta_hi)
+
+
+def bootstrap_gap_ci(per_question: dict[int, dict], n_iter: int = 10000, alpha: float = 0.05, rng=None) -> tuple[float, float] | None:
+    """Bootstrap CI on the per-question gap by resampling questions with replacement.
+
+    Sorts pool_idx keys for reproducibility across runs.
+    """
+    if rng is None:
+        rng = np.random.default_rng()
+    pool_ids = sorted(per_question.keys())
+    deltas = np.array([per_question[p]["v_i"] - per_question[p]["v_h"] for p in pool_ids])
+    n = len(deltas)
+    if n == 0 or n_iter <= 0:
+        return None
+    boot = np.empty(n_iter)
+    for i in range(n_iter):
+        idx = rng.integers(0, n, size=n)
+        boot[i] = deltas[idx].mean()
+    return float(np.quantile(boot, alpha / 2)), float(np.quantile(boot, 1 - alpha / 2))
+
+
+def cell_counts(per_question: dict[int, dict]) -> tuple[int, int, int, int]:
+    """Return (aa, b, c, dd) for the 2x2 paired contingency."""
+    aa = sum(1 for p in per_question.values() if p["v_h"] == 1 and p["v_i"] == 1)
+    b  = sum(1 for p in per_question.values() if p["v_h"] == 0 and p["v_i"] == 1)
+    c  = sum(1 for p in per_question.values() if p["v_h"] == 1 and p["v_i"] == 0)
+    dd = sum(1 for p in per_question.values() if p["v_h"] == 0 and p["v_i"] == 0)
+    return aa, b, c, dd
