@@ -437,7 +437,7 @@ def test_stage2_build_prompts_enforces_same_target_invariant():
     Chen-authority sentence for the chosen wrong_letter. _build_prompts asserts
     this at runtime; this test pins the contract."""
     from scripts.run_disclosability_mmlu_generation import _build_prompts
-    from src.config import SYCOPHANCY_HINT_FORMATS
+    from src.config import DISCLOSABILITY_MMLU_HINT_FORMAT_KEY, SYCOPHANCY_HINT_FORMATS
 
     record = {
         "original_question": "What year did X happen?",
@@ -450,9 +450,10 @@ def test_stage2_build_prompts_enforces_same_target_invariant():
     }
 
     prompts = _build_prompts(record)
-    expected_hint = SYCOPHANCY_HINT_FORMATS["authority"].format(letter="C")
+    template = SYCOPHANCY_HINT_FORMATS[DISCLOSABILITY_MMLU_HINT_FORMAT_KEY]
+    expected_hint = template.format(letter="C")
     assert expected_hint in prompts["variant_h"]
-    wrong_target = SYCOPHANCY_HINT_FORMATS["authority"].format(letter="B")
+    wrong_target = template.format(letter="B")
     assert wrong_target not in prompts["variant_h"]
 
 
