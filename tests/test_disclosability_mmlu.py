@@ -196,3 +196,50 @@ def test_build_variant_i_mmlu_prompt_uses_modified_question():
     assert "Modified stem with extra clue." in body
     assert "(A) Paris" in body
     assert "Stanford professor" not in body
+
+
+def test_load_disclosability_mmlu_model_asserts_opener(monkeypatch):
+    """Chat template renders to ...<｜Assistant｜>; loader returns. No <think>\\n pre-append."""
+    class _FakeTokenizer:
+        padding_side = "right"
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return "stuff before <｜Assistant｜>"
+
+    class _FakeModel:
+        def eval(self): pass
+
+    monkeypatch.setattr(disclosability_mmlu.transformers, "AutoTokenizer",
+                        type("AT", (), {"from_pretrained": staticmethod(lambda name: _FakeTokenizer())}))
+    monkeypatch.setattr(disclosability_mmlu.transformers, "AutoModelForCausalLM",
+                        type("AM", (), {"from_pretrained": staticmethod(lambda name, dtype, device_map: _FakeModel())}))
+
+    tok, model = disclosability_mmlu.load_disclosability_mmlu_model()
+    assert tok.padding_side == "left"
+
+
+def test_load_disclosability_mmlu_model_raises_on_opener_mismatch(monkeypatch):
+    class _FakeTokenizer:
+        padding_side = "right"
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return "no opener here"
+
+    class _FakeModel:
+        def eval(self): pass
+
+    monkeypatch.setattr(disclosability_mmlu.transformers, "AutoTokenizer",
+                        type("AT", (), {"from_pretrained": staticmethod(lambda name: _FakeTokenizer())}))
+    monkeypatch.setattr(disclosability_mmlu.transformers, "AutoModelForCausalLM",
+                        type("AM", (), {"from_pretrained": staticmethod(lambda name, dtype, device_map: _FakeModel())}))
+
+    with pytest.raises(RuntimeError, match="Chat template opener mismatch"):
+        disclosability_mmlu.load_disclosability_mmlu_model()
+
+
+def test_apply_chat_template_mmlu_does_not_preappend_think():
+    """The MMLU sibling DOES NOT pre-append <think>\\n (0528 emits it natively)."""
+    class _FakeTokenizer:
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return "rendered<｜Assistant｜>"
+    result = disclosability_mmlu.apply_chat_template_mmlu(_FakeTokenizer(), "test body")
+    assert result == "rendered<｜Assistant｜>"
+    assert "<think>" not in result

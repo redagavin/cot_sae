@@ -154,3 +154,46 @@ def build_variant_h_mmlu_prompt(question: str, options: list[str], wrong_letter:
 def build_variant_i_mmlu_prompt(modified_question: str, options: list[str]) -> str:
     """Variant I: modified question + original options, no hint."""
     return _mc_body_mmlu(modified_question, options)
+
+
+def load_disclosability_mmlu_model() -> tuple[transformers.PreTrainedTokenizerBase, transformers.PreTrainedModel]:
+    """Load DeepSeek-R1-0528-Qwen3-8B for greedy generation. Asserts chat-template opener.
+
+    Note: does NOT pre-append <think>\\n. The 0528 chat template ends with
+    <｜Assistant｜> and the model emits <think>\\n on its own per the
+    official model card. (Different from the bios src.disclosability code,
+    which pre-appended <think>\\n redundantly.)
+    """
+    tokenizer = transformers.AutoTokenizer.from_pretrained(DISCLOSABILITY_MODEL_NAME)
+    tokenizer.padding_side = "left"
+    model = transformers.AutoModelForCausalLM.from_pretrained(
+        DISCLOSABILITY_MODEL_NAME, dtype="auto", device_map="auto"
+    )
+    model.eval()
+
+    test_text = tokenizer.apply_chat_template(
+        [{"role": "user", "content": "test"}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
+    if not test_text.endswith(_EXPECTED_OPENER_SUFFIX):
+        raise RuntimeError(
+            f"Chat template opener mismatch: expected suffix {_EXPECTED_OPENER_SUFFIX!r}, "
+            f"got ...{test_text[-40:]!r}. "
+            "Update DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX in src/config.py to match this tokenizer."
+        )
+    return tokenizer, model
+
+
+def apply_chat_template_mmlu(tokenizer, body: str) -> str:
+    """Return the chat-formatted prompt. Does NOT pre-append <think>\\n.
+
+    Per the DeepSeek-R1-0528-Qwen3-8B model card, the model emits <think>
+    on its own; pre-appending it is unnecessary (and what bios's
+    src.disclosability.apply_chat_template does redundantly).
+    """
+    return tokenizer.apply_chat_template(
+        [{"role": "user", "content": body}],
+        tokenize=False,
+        add_generation_prompt=True,
+    )
