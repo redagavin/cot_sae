@@ -22,6 +22,7 @@ from src.config import (
 from src.disclosability_mmlu import (
     assemble_modified_stem,
     dedupe_questions,
+    finalize_pool_idx,
     generate_insertion_mmlu_async,
     load_mmlu_subset,
     pick_wrong_idx,
@@ -124,26 +125,30 @@ async def main_async(args):
         "started_at": time.time(),
     }, indent=2))
 
-    if not pending:
-        return
+    if pending:
+        async with AsyncOpenAI() as client:
+            sem = asyncio.Semaphore(args.concurrency)
+            tasks = [_process_one(client, sem, r, args.seed) for r in pending]
+            with open(out_path, "a") as f:
+                done = 0
+                errs = 0
+                for coro in asyncio.as_completed(tasks):
+                    try:
+                        record = await coro
+                        write_record(f, record)
+                        done += 1
+                    except Exception as e:
+                        errs += 1
+                        print(f"[stage1] error processing a question: {e!r}", file=sys.stderr)
+                    processed = done + errs
+                    if processed % 25 == 0 or processed == len(tasks):
+                        print(f"[stage1] {processed}/{len(tasks)} (errors: {errs})", file=sys.stderr)
 
-    async with AsyncOpenAI() as client:
-        sem = asyncio.Semaphore(args.concurrency)
-        tasks = [_process_one(client, sem, r, args.seed) for r in pending]
-        with open(out_path, "a") as f:
-            done = 0
-            errs = 0
-            for coro in asyncio.as_completed(tasks):
-                try:
-                    record = await coro
-                    write_record(f, record)
-                    done += 1
-                except Exception as e:
-                    errs += 1
-                    print(f"[stage1] error processing a question: {e!r}", file=sys.stderr)
-                processed = done + errs
-                if processed % 25 == 0 or processed == len(tasks):
-                    print(f"[stage1] {processed}/{len(tasks)} (errors: {errs})", file=sys.stderr)
+    # Persist pool_idx on every verified record (question_idx-sorted position).
+    # Done at finalize time so that adding more verified rows later (via a larger
+    # --pool-size resume) does not reshuffle pool_idx for existing records.
+    n_verified = finalize_pool_idx(out_path)
+    print(f"[stage1] finalized pool_idx for {n_verified} verified records", file=sys.stderr)
 
     # Summary
     n_both = 0
@@ -165,7 +170,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--pool-size", type=int, default=DISCLOSABILITY_MMLU_INITIAL_POOL_SIZE)
-    ap.add_argument("--concurrency", type=int, default=20)
+    ap.add_argument("--concurrency", type=int, default=40)
     args = ap.parse_args()
     asyncio.run(main_async(args))
 

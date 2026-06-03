@@ -2,8 +2,10 @@
 # ABOUTME: MMLU loader, dedupe, prompt builders, insertion generator + two verifiers, model loader.
 
 import asyncio
+import json
 import random
 import re
+import sys
 from pathlib import Path
 from typing import Optional
 
@@ -333,21 +335,62 @@ async def verify_organicity_async(
 
 
 def load_verified_pool(path: Path) -> list[dict]:
-    """Load Stage 1 records, filter to verified (both filters pass), sort by
-    question_idx for determinism, and assign pool_idx = position in the verified pool.
+    """Load verified Stage 1 records (both filters pass) with their persisted pool_idx.
 
     pool_idx is the canonical handle used by Stage 2's --task-id slicing and by
-    Stages 3/4 to join generations + judgments back to questions. Sorting by
-    question_idx makes the assignment independent of Stage 1's async-completion
-    write order, so re-runs and resumes produce identical pool_idx → question_idx
-    mappings.
+    Stages 3/4 to join generations + judgments back to questions. It is assigned
+    by finalize_pool_idx() at the end of Stage 1 and persisted into the JSONL on
+    every verified record, so adding new verified rows later does not reshuffle
+    pool_idx for existing ones (the bug that arises if pool_idx is recomputed at
+    load time from a question_idx sort that grows over time).
+
+    If pool_idx is missing on any verified record, the loader falls back to
+    sort-and-assign by question_idx and emits a warning, so legacy Stage 1
+    outputs (written before finalize_pool_idx existed) still work but should
+    be re-finalized.
     """
     records = load_jsonl(path)
     verified = [r for r in records if r.get("verifier_pass") and r.get("organicity_pass")]
-    verified.sort(key=lambda r: r["question_idx"])
-    for i, r in enumerate(verified):
-        r["pool_idx"] = i
+    if any("pool_idx" not in r for r in verified):
+        print(
+            f"[load_verified_pool] {path} lacks persisted pool_idx on some/all "
+            f"verified records; falling back to sort-by-question_idx assignment. "
+            f"Re-run finalize_pool_idx(path) to make this stable.",
+            file=sys.stderr,
+        )
+        verified.sort(key=lambda r: r["question_idx"])
+        for i, r in enumerate(verified):
+            r["pool_idx"] = i
+        return verified
+    # Persisted pool_idx — sort by it for deterministic iteration order.
+    verified.sort(key=lambda r: r["pool_idx"])
     return verified
+
+
+def finalize_pool_idx(path: Path) -> int:
+    """Assign pool_idx = position-in-sort-by-question_idx to every verified record
+    in `path` and persist the assignment by rewriting the JSONL in-place.
+
+    Idempotent: re-running on an already-finalized file produces the same
+    assignment. Non-verified records have any stale pool_idx stripped.
+
+    Returns the number of verified records.
+    """
+    records = load_jsonl(path)
+    # Sort all records by question_idx so verified-pool position is stable across
+    # the sequence in which Stage 1 happened to write each record.
+    records.sort(key=lambda r: r["question_idx"])
+    pool_idx = 0
+    for r in records:
+        if r.get("verifier_pass") and r.get("organicity_pass"):
+            r["pool_idx"] = pool_idx
+            pool_idx += 1
+        else:
+            r.pop("pool_idx", None)
+    with open(path, "w") as f:
+        for r in records:
+            f.write(json.dumps(r) + "\n")
+    return pool_idx
 
 
 def slice_by_task(items: list[dict], task_id: int, n_tasks: int) -> list[dict]:

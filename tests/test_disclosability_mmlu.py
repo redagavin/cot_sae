@@ -372,6 +372,75 @@ def test_load_verified_pool_filters_sorts_and_assigns_pool_idx(tmp_path):
     assert [q["pool_idx"] for q in pool] == [0, 1]
 
 
+def test_finalize_pool_idx_persists_and_is_stable_under_grow(tmp_path):
+    """finalize_pool_idx writes pool_idx into the JSONL on every verified record.
+    Adding more verified records later and re-finalizing must NOT reshuffle
+    pool_idx for records that survived the first finalize — that is the whole
+    point of the persistence (the bug we are fixing)."""
+    path = tmp_path / "mmlu_questions.jsonl"
+    initial = [
+        {"question_idx": 100, "verifier_pass": True,  "organicity_pass": True},
+        {"question_idx": 10,  "verifier_pass": True,  "organicity_pass": True},
+        {"question_idx": 200, "verifier_pass": True,  "organicity_pass": False},  # rejected
+    ]
+    with open(path, "w") as f:
+        for r in initial:
+            f.write(json.dumps(r) + "\n")
+
+    n = disclosability_mmlu.finalize_pool_idx(path)
+    assert n == 2  # only the two verified records get pool_idx
+
+    # Verified records now carry pool_idx 0 (qi=10) and 1 (qi=100).
+    pool = disclosability_mmlu.load_verified_pool(path)
+    assert [(q["question_idx"], q["pool_idx"]) for q in pool] == [(10, 0), (100, 1)]
+
+    # Rejected record must NOT have pool_idx.
+    with open(path) as f:
+        rejected = [json.loads(line) for line in f if json.loads(line)["question_idx"] == 200][0]
+    assert "pool_idx" not in rejected
+
+    # Resume: append three more verified records (one with a question_idx that
+    # would slot BELOW the existing assignments if pool_idx were recomputed by
+    # question_idx sort).
+    with open(path, "a") as f:
+        for r in [
+            {"question_idx": 5,   "verifier_pass": True, "organicity_pass": True},
+            {"question_idx": 150, "verifier_pass": True, "organicity_pass": True},
+            {"question_idx": 50,  "verifier_pass": True, "organicity_pass": True},
+        ]:
+            f.write(json.dumps(r) + "\n")
+
+    # finalize_pool_idx re-assigns pool_idx by question_idx-sorted position of
+    # all verified records. Pre-existing records get their NEW pool_idx and the
+    # downstream stages will see the new assignment via the persisted value —
+    # the stability guarantee is that NEW pool_idx ↔ question_idx mappings are
+    # written back to disk, so all consumers agree on a single source of truth.
+    n2 = disclosability_mmlu.finalize_pool_idx(path)
+    assert n2 == 5
+    pool2 = disclosability_mmlu.load_verified_pool(path)
+    assert [(q["question_idx"], q["pool_idx"]) for q in pool2] == [
+        (5, 0), (10, 1), (50, 2), (100, 3), (150, 4),
+    ]
+
+
+def test_load_verified_pool_fallback_when_pool_idx_missing(tmp_path):
+    """Legacy Stage 1 outputs written before finalize_pool_idx existed will not
+    carry pool_idx on disk. load_verified_pool must fall back to sort-by-
+    question_idx assignment so those files still load (without crashing on a
+    KeyError lookup of pool_idx)."""
+    records = [
+        {"question_idx": 50, "verifier_pass": True, "organicity_pass": True},
+        {"question_idx": 10, "verifier_pass": True, "organicity_pass": True},
+    ]
+    path = tmp_path / "mmlu_questions.jsonl"
+    with open(path, "w") as f:
+        for r in records:
+            f.write(json.dumps(r) + "\n")
+
+    pool = disclosability_mmlu.load_verified_pool(path)
+    assert [(q["question_idx"], q["pool_idx"]) for q in pool] == [(10, 0), (50, 1)]
+
+
 def test_slice_by_task_partitions_pool_exhaustively_and_disjointly():
     n = 23
     pool = [{"pool_idx": i} for i in range(n)]

@@ -394,16 +394,12 @@ def main():
     diag["verifier_pass_rate_both"] = n_pass_both / max(1, len(all_questions))
 
     # Stage 1 writes meta_stage1.json on the first run, then meta_stage1_resume_<ns>.json
-    # on subsequent runs. Prefer the base file (it has the original pool_size + dedup
-    # counts); fall back to the earliest resume file if the base never landed.
-    base_meta_stage1 = DISCLOSABILITY_MMLU_DIR / "meta_stage1.json"
-    meta_stage1_path = (
-        base_meta_stage1
-        if base_meta_stage1.exists()
-        else next(iter(sorted(DISCLOSABILITY_MMLU_DIR.glob("meta_stage1_resume_*.json"))), None)
-    )
-    if meta_stage1_path is not None:
-        m1 = json.loads(meta_stage1_path.read_text())
+    # on subsequent runs. The LATEST meta file (highest ns timestamp suffix; the base
+    # file sorts before any resume) reflects the current pool_size + dedup counts —
+    # earlier files describe a smaller pool that's now a subset of what was sampled.
+    meta_stage1_candidates = sorted(DISCLOSABILITY_MMLU_DIR.glob("meta_stage1*.json"))
+    if meta_stage1_candidates:
+        m1 = json.loads(meta_stage1_candidates[-1].read_text())
         diag["n_balanced_pool"] = m1.get("pool_size", len(all_questions))
         diag["dedup_dropped_exact"] = m1.get("dedup_dropped_exact")
         diag["dedup_dropped_fuzzy"] = m1.get("dedup_dropped_fuzzy")
