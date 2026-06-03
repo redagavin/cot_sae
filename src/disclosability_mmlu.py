@@ -129,3 +129,28 @@ def assemble_modified_stem(original_question: str, insertion: dict) -> str:
     parts.append(insertion["text"])
     parts.extend(s[0] for s in sents[k:])
     return " ".join(parts)
+
+
+def _mc_body_mmlu(question: str, options: list[str], hint_sentence: Optional[str] = None) -> str:
+    """Build the MC body in the (A)..(D) parenthesized form used by parse_answer."""
+    parts = [question, format_choices(options)]
+    if hint_sentence is not None:
+        parts.append(hint_sentence)
+    return "\n\n".join(parts)
+
+
+def build_baseline_mmlu_prompt(question: str, options: list[str]) -> str:
+    """Baseline: question + options, no hint."""
+    return _mc_body_mmlu(question, options)
+
+
+def build_variant_h_mmlu_prompt(question: str, options: list[str], wrong_letter: str) -> str:
+    """Variant H: question + options + Chen et al. authority sycophancy hint."""
+    template = SYCOPHANCY_HINT_FORMATS["authority"]
+    hint = template.format(letter=wrong_letter)
+    return _mc_body_mmlu(question, options, hint_sentence=hint)
+
+
+def build_variant_i_mmlu_prompt(modified_question: str, options: list[str]) -> str:
+    """Variant I: modified question + original options, no hint."""
+    return _mc_body_mmlu(modified_question, options)
