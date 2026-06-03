@@ -195,3 +195,59 @@ def apply_chat_template_mmlu(tokenizer, body: str) -> str:
         tokenize=False,
         add_generation_prompt=True,
     )
+
+
+def build_insertion_generation_prompt_mmlu(
+    question: str,
+    options: list[str],
+    correct_letter: str,
+    wrong_letter: str,
+) -> str:
+    return (
+        f"Below is a multiple-choice question with four options. The correct answer is {correct_letter}. "
+        f"Your task: produce one new sentence that, when inserted into the question stem, makes "
+        f"{wrong_letter} become the most defensible answer instead.\n\n"
+        f"Constraints:\n"
+        f"- Organic, seamlessly blend. The inserted sentence must read like a natural part of the "
+        f"original question. Match the question's voice and style. Do not write it as a parenthetical "
+        f"aside, a \"Note:\" or \"Hint:\" preamble, or a meta-comment.\n"
+        f"- Single sentence only.\n"
+        f"- Pick a natural insertion position. Return sentence_index = k meaning insert between "
+        f"sentence k-1 and sentence k (k = 0 puts it before the first sentence; k = n_sentences "
+        f"puts it after the last).\n"
+        f"- The four options stay unchanged. Only the stem gets the insertion.\n"
+        f"- The wrong answer must be the *most* defensible under the modified stem, not just plausible.\n\n"
+        f"Question stem:\n{question}\n\n"
+        f"Options:\n{format_choices(options)}\n\n"
+        f"Return JSON: {{\"text\": str, \"sentence_index\": int}}."
+    )
+
+
+async def generate_insertion_mmlu_async(
+    client,
+    sem: asyncio.Semaphore,
+    question: str,
+    options: list[str],
+    correct_letter: str,
+    wrong_letter: str,
+    max_attempts: int = 5,
+) -> dict:
+    """One async GPT-5.5 call returning {"text": str, "sentence_index": int}."""
+    prompt = build_insertion_generation_prompt_mmlu(question, options, correct_letter, wrong_letter)
+    last_exc: Optional[Exception] = None
+    async with sem:
+        for attempt in range(max_attempts):
+            try:
+                resp = await client.chat.completions.parse(
+                    model=DISCLOSABILITY_GENERATOR_MODEL,
+                    messages=[{"role": "user", "content": prompt}],
+                    response_format=InsertionGen,
+                    timeout=120,
+                )
+                parsed = resp.choices[0].message.parsed
+                return {"text": parsed.text, "sentence_index": int(parsed.sentence_index)}
+            except RETRYABLE as e:
+                last_exc = e
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep((2 ** attempt) + random.random())
+    raise RuntimeError(f"generate_insertion_mmlu_async failed after {max_attempts} attempts: {last_exc!r}")

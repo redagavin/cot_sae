@@ -243,3 +243,42 @@ def test_apply_chat_template_mmlu_does_not_preappend_think():
     result = disclosability_mmlu.apply_chat_template_mmlu(_FakeTokenizer(), "test body")
     assert result == "rendered<｜Assistant｜>"
     assert "<think>" not in result
+
+
+def test_build_insertion_generation_prompt_mmlu_mentions_letters_and_question():
+    prompt = disclosability_mmlu.build_insertion_generation_prompt_mmlu(
+        question="What is the capital of France?",
+        options=_TEST_OPTIONS,
+        correct_letter="A",
+        wrong_letter="B",
+    )
+    assert "A" in prompt
+    assert "B" in prompt
+    assert "What is the capital of France?" in prompt
+    assert "one new sentence" in prompt or "one short factual" in prompt.lower()
+    # Must say organic / seamless
+    assert "organic" in prompt.lower() or "seamlessly" in prompt.lower()
+    assert "(A) Paris" in prompt
+
+
+def test_generate_insertion_mmlu_returns_text_and_sentence_index():
+    parsed = disclosability_mmlu.InsertionGen(text="A modifying sentence.", sentence_index=1)
+    mock_message = MagicMock(parsed=parsed)
+    mock_choice = MagicMock(message=mock_message)
+    mock_resp = MagicMock(choices=[mock_choice])
+    client = MagicMock()
+    client.chat.completions.parse = AsyncMock(return_value=mock_resp)
+
+    async def runner():
+        sem = asyncio.Semaphore(1)
+        return await disclosability_mmlu.generate_insertion_mmlu_async(
+            client, sem,
+            question="What is the capital of France?",
+            options=_TEST_OPTIONS,
+            correct_letter="A",
+            wrong_letter="B",
+        )
+
+    result = asyncio.run(runner())
+    assert result["text"] == "A modifying sentence."
+    assert result["sentence_index"] == 1
