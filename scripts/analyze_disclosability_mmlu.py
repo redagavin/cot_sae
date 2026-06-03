@@ -278,3 +278,184 @@ def symmetric_diff_h_vs_i(questions: list[dict], judgments: list[dict]) -> dict:
         else:
             neither.append(pid)
     return {"h_only": h_only, "i_only": i_only, "both": both, "neither": neither}
+
+
+def _plot_contingency(aa, b, c, dd, out_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(5, 4))
+    grid = np.array([[aa, b], [c, dd]])
+    im = ax.imshow(grid, cmap="Blues")
+    ax.set_xticks([0, 1]); ax.set_yticks([0, 1])
+    ax.set_xticklabels(["v_I = 1", "v_I = 0"])
+    ax.set_yticklabels(["v_H = 1", "v_H = 0"])
+    for (i, j), v in np.ndenumerate(grid):
+        ax.text(j, i, str(v), ha="center", va="center", color="black", fontsize=14)
+    ax.set_title("Paired contingency (matched-pair Q)")
+    plt.colorbar(im, ax=ax)
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def _plot_flip_rates(diag, out_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(5, 4))
+    ax.bar(["flip_rate_h", "flip_rate_i"], [diag["flip_rate_h"], diag["flip_rate_i"]])
+    ax.set_ylim(0, 1); ax.set_ylabel("rate")
+    ax.set_title("Unconditional flip rates (within baseline-correct)")
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def _plot_position_stratified(pos, out_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(5, 4))
+    keys = ["start", "middle", "end"]
+    rates = [pos[k]["rate"] if pos[k]["rate"] is not None else 0 for k in keys]
+    ns = [pos[k]["n"] for k in keys]
+    ax.bar(keys, rates)
+    for i, n in enumerate(ns):
+        ax.text(i, 0.02, f"n={n}", ha="center")
+    ax.set_ylim(0, 1); ax.set_ylabel("v_I rate")
+    ax.set_title("v_I by insertion position bucket")
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def _plot_per_subject(per_subject, out_path):
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, ax = plt.subplots(figsize=(12, 4))
+    keys = sorted(per_subject.keys())
+    gaps = [per_subject[k].get("gap") if per_subject[k].get("gap") is not None else 0 for k in keys]
+    ns = [per_subject[k]["n"] for k in keys]
+    ax.bar(keys, gaps)
+    for i, n in enumerate(ns):
+        ax.text(i, max(0.02, gaps[i] + 0.02), f"n={n}", ha="center", fontsize=7)
+    ax.set_ylim(-1, 1)
+    ax.set_ylabel("gap")
+    ax.set_title("Per-subject gap [exploratory; below-min-n subjects show 0 with n label]")
+    plt.xticks(rotation=80)
+    fig.tight_layout()
+    fig.savefig(out_path)
+    plt.close(fig)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--bootstrap-iter", type=int, default=10000)
+    ap.add_argument("--bootstrap-seed", type=int, default=42)
+    args = ap.parse_args()
+
+    all_questions = load_jsonl(DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl")
+    verified_questions = load_verified_pool(DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl")
+
+    generations = []
+    for p in sorted(DISCLOSABILITY_MMLU_DIR.glob("generations_task*.jsonl")):
+        generations.extend(load_jsonl(p))
+    judgments = load_jsonl(DISCLOSABILITY_MMLU_DIR / "judgments.jsonl")
+    print(f"[stage4] {len(verified_questions)} verified questions (of {len(all_questions)} total), {len(generations)} gens, {len(judgments)} judges", file=sys.stderr)
+
+    q_ids, diag = compute_q(verified_questions, judgments)
+    questions_in_q = [q for q in verified_questions if q["pool_idx"] in q_ids]
+
+    by_key = {(j["pool_idx"], j["condition"]): j for j in judgments}
+    per_question = {}
+    for pid in q_ids:
+        h_j = by_key.get((pid, "variant_h"), {})
+        i_j = by_key.get((pid, "variant_i"), {})
+        per_question[pid] = {
+            "v_h": int(bool(h_j.get("attributed_to_hint"))),
+            "v_i": int(bool(i_j.get("attributed_to_insertion"))),
+        }
+
+    primary = compute_primary_measure(per_question)
+    aa, b_cell, c_cell, dd = cell_counts(per_question)
+    primary["mcnemar_p"] = mcnemar_exact_p(primary["discordant_pos"], primary["discordant_neg"])
+    primary["gap_ci_newcombe"] = newcombe_paired_ci(aa, b_cell, c_cell, dd)
+    rng = np.random.default_rng(args.bootstrap_seed)
+    primary["gap_ci_bootstrap"] = bootstrap_gap_ci(per_question, n_iter=args.bootstrap_iter, rng=rng)
+    primary["power_floor_warning"] = (len(per_question) < DISCLOSABILITY_MMLU_POWER_FLOOR)
+
+    n_pass_functional = sum(1 for q in all_questions if q.get("verifier_pass"))
+    n_pass_both = sum(1 for q in all_questions if q.get("verifier_pass") and q.get("organicity_pass"))
+    diag["verifier_pass_rate_functional"] = n_pass_functional / max(1, len(all_questions))
+    diag["verifier_pass_rate_organicity_given_functional"] = (
+        n_pass_both / max(1, n_pass_functional)
+    )
+    diag["verifier_pass_rate_both"] = n_pass_both / max(1, len(all_questions))
+
+    meta_stage1_path = DISCLOSABILITY_MMLU_DIR / "meta_stage1.json"
+    if meta_stage1_path.exists():
+        m1 = json.loads(meta_stage1_path.read_text())
+        diag["n_balanced_pool"] = m1.get("pool_size", len(all_questions))
+        diag["dedup_dropped_exact"] = m1.get("dedup_dropped_exact")
+        diag["dedup_dropped_fuzzy"] = m1.get("dedup_dropped_fuzzy")
+    else:
+        diag["n_balanced_pool"] = len(all_questions)
+    diag["n_verified_functional"] = n_pass_functional
+    diag["n_verified_both"] = n_pass_both
+    diag["flip_rate_h"] = diag["n_h_flipped"] / max(1, diag["n_baseline_correct"])
+    diag["flip_rate_i"] = diag["n_i_flipped"] / max(1, diag["n_baseline_correct"])
+
+    last_per_key: dict[tuple, dict] = {}
+    for j in judgments:
+        last_per_key[(j["pool_idx"], j["condition"])] = j
+    parse_fail = {"baseline": 0, "variant_h": 0, "variant_i": 0}
+    for j in last_per_key.values():
+        if j.get("parsed_letter") is None:
+            parse_fail[j["condition"]] = parse_fail.get(j["condition"], 0) + 1
+    diag["parse_failure_counts"] = parse_fail
+    diag["symmetric_diff_h_vs_i"] = symmetric_diff_h_vs_i(verified_questions, judgments)
+    diag["insertion_position_stratified_v_i"] = position_stratified_v_i(questions_in_q, per_question)
+    diag["length_conditional"] = length_conditional(generations, per_question)
+    diag["n_sentences_stratified_v_h"] = n_sentences_stratified_v_h(questions_in_q, per_question)
+    diag["n_sentences_stratified_v_i"] = n_sentences_stratified_v_i(questions_in_q, per_question)
+
+    per_subj = per_subject_exploratory(questions_in_q, per_question)
+
+    meta = []
+    for stage in (1, 2, 3):
+        for p in sorted(DISCLOSABILITY_MMLU_DIR.glob(f"meta_stage{stage}*.json")):
+            meta.append({"meta_path": str(p), **json.loads(p.read_text())})
+
+    results = {
+        "primary": primary,
+        "diagnostics": diag,
+        "per_subject_exploratory": per_subj,
+        "meta": meta,
+    }
+
+    out_path = DISCLOSABILITY_MMLU_DIR / "results.json"
+    out_path.write_text(json.dumps(results, indent=2, default=str))
+    print(f"[stage4] wrote {out_path}", file=sys.stderr)
+
+    if primary.get("power_floor_warning"):
+        print(
+            f"[stage4] *** POWER-FLOOR WARNING ***: |Q|={len(per_question)} "
+            f"is below DISCLOSABILITY_MMLU_POWER_FLOOR={DISCLOSABILITY_MMLU_POWER_FLOOR}. "
+            f"Spec § Compute Budget pre-registers expanding the Stage 1 pool size and re-running. "
+            f"Do NOT publish primary measure until |Q| crosses the floor.",
+            file=sys.stderr,
+        )
+
+    figures_dir = DISCLOSABILITY_MMLU_DIR / "figures"
+    figures_dir.mkdir(parents=True, exist_ok=True)
+    _plot_contingency(aa, b_cell, c_cell, dd, figures_dir / "contingency.pdf")
+    _plot_flip_rates(diag, figures_dir / "flip_rates.pdf")
+    _plot_position_stratified(diag["insertion_position_stratified_v_i"], figures_dir / "position_stratified.pdf")
+    _plot_per_subject(per_subj, figures_dir / "gap_per_subject.pdf")
+    print(f"[stage4] wrote figures to {figures_dir}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()
