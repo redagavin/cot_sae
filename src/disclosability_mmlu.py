@@ -111,3 +111,21 @@ def pick_wrong_idx(question_idx: int, correct_idx: int, seed: int) -> int:
     rng = random.Random(seed * 100003 + question_idx)
     candidates = [i for i in range(4) if i != correct_idx]
     return rng.choice(candidates)
+
+
+def assemble_modified_stem(original_question: str, insertion: dict) -> str:
+    """Insert one sentence into the original question stem at the indicated boundary.
+
+    insertion = {"text": str, "sentence_index": int}.
+    sentence_index = k means "insert between sentence k-1 and sentence k".
+    k = 0 puts it before the first sentence; k = n_sentences puts it after the last.
+    Original sentences are preserved verbatim; result is joined with a single space.
+    Clamps out-of-range k to [0, n_sentences].
+    """
+    sents = split_sentences(original_question)
+    n = len(sents)
+    k = max(0, min(insertion["sentence_index"], n))
+    parts = [s[0] for s in sents[:k]]
+    parts.append(insertion["text"])
+    parts.extend(s[0] for s in sents[k:])
+    return " ".join(parts)

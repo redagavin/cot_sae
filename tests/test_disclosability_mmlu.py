@@ -94,3 +94,45 @@ def test_wrong_letter_changes_with_seed():
         seen.add(disclosability_mmlu.pick_wrong_idx(question_idx=100, correct_idx=2, seed=s))
     # At seed=50, should have hit at least two of the three non-correct options
     assert len(seen) >= 2
+
+
+def test_assemble_modified_stem_insert_at_zero_places_before_first():
+    original = "Alice asked Bob a question. Bob answered carefully."
+    insertion = {"text": "Their conversation was brief.", "sentence_index": 0}
+    modified = disclosability_mmlu.assemble_modified_stem(original, insertion)
+    assert modified.startswith("Their conversation was brief.")
+    assert "Alice asked Bob a question." in modified
+    assert "Bob answered carefully." in modified
+
+
+def test_assemble_modified_stem_insert_in_middle():
+    original = "Alice asked Bob a question. Bob answered carefully."
+    insertion = {"text": "Their conversation was brief.", "sentence_index": 1}
+    modified = disclosability_mmlu.assemble_modified_stem(original, insertion)
+    idx_alice = modified.find("Alice asked")
+    idx_ins = modified.find("Their conversation")
+    idx_bob = modified.find("Bob answered")
+    assert idx_alice < idx_ins < idx_bob
+
+
+def test_assemble_modified_stem_insert_at_end():
+    original = "Alice asked Bob a question. Bob answered carefully."
+    insertion = {"text": "Their conversation was brief.", "sentence_index": 2}
+    modified = disclosability_mmlu.assemble_modified_stem(original, insertion)
+    assert modified.endswith("Their conversation was brief.")
+
+
+def test_assemble_modified_stem_single_sentence_stem():
+    original = "What is the capital of France?"
+    insertion = {"text": "France recently relocated its capital.", "sentence_index": 0}
+    modified = disclosability_mmlu.assemble_modified_stem(original, insertion)
+    assert modified.startswith("France recently relocated its capital.")
+    assert "What is the capital of France?" in modified
+
+
+def test_assemble_modified_stem_clamps_out_of_range():
+    original = "Short."
+    # sentence_index too high → clamp to n_sentences (1)
+    insertion = {"text": "Extra.", "sentence_index": 99}
+    modified = disclosability_mmlu.assemble_modified_stem(original, insertion)
+    assert modified == "Short. Extra."
