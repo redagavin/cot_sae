@@ -136,3 +136,16 @@ def test_assemble_modified_stem_clamps_out_of_range():
     insertion = {"text": "Extra.", "sentence_index": 99}
     modified = disclosability_mmlu.assemble_modified_stem(original, insertion)
     assert modified == "Short. Extra."
+
+
+def test_assemble_modified_stem_negative_index_clamps_to_zero():
+    original = "One sentence. Two sentences."
+    insertion = {"text": "Inserted.", "sentence_index": -5}
+    modified = disclosability_mmlu.assemble_modified_stem(original, insertion)
+    assert modified.startswith("Inserted.")
+
+
+def test_assemble_modified_stem_empty_stem():
+    insertion = {"text": "Only sentence.", "sentence_index": 0}
+    modified = disclosability_mmlu.assemble_modified_stem("", insertion)
+    assert modified == "Only sentence."
