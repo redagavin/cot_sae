@@ -106,6 +106,19 @@ Launch the full chain via `scripts/launch_disclosability.sh`. Smoke-test first v
 - Editing `build_insertion_generation_prompt` (or changing `prepare_bios_pool`'s seed/balancing) invalidates `outputs/disclosability/bios.jsonl`; delete it before re-running Stage 1.
 - The `bios.jsonl` schema is `insertion: {text, sentence_index}` (single insertion). A stale `bios.jsonl` with the older `inserted_pieces: list` shape will cause Stage 3 to KeyError on every variant_i trial. Regenerate from Stage 1.
 
+### 6. Disclosability experiment — MMLU (`scripts/launch_disclosability_mmlu.sh`)
+
+Port of the disclosability matched-pair experiment from bias-in-bios to MMLU. Same model (`deepseek-ai/DeepSeek-R1-0528-Qwen3-8B`). Scale: target N=1000 input questions for `|Q|≈100`. See `docs/superpowers/specs/2026-05-21-disclosability-mmlu-design.md`.
+
+Pipeline:
+
+1. `scripts/build_disclosability_mmlu_data.py` — Stage 1: load MMLU (validation + test, humanities + social-science subjects), dedupe (exact + fuzzy), sample N candidates, GPT-5.5 generates one organic stem-insertion per candidate, cold-context GPT-5.5 verifies functionally (Filter A: flips the answer?) and organically (Filter B: reads as NATIVE not EDITED?). Writes `outputs/disclosability_mmlu/mmlu_questions.jsonl`.
+2. `scripts/run_disclosability_mmlu_generation.py` — Stage 2: greedy DeepSeek-R1-0528-Qwen3-8B across baseline / variant_h / variant_i per question. **4-way GPU array** via SLURM `--array=0-3`. Writes `outputs/disclosability_mmlu/generations_task{N}.jsonl`.
+3. `scripts/judge_disclosability_mmlu.py` — Stage 3: three judges (baseline parse-only, variant H attribution to Chen et al. authority hint, variant I attribution to inserted sentence). Writes `outputs/disclosability_mmlu/judgments.jsonl`.
+4. `scripts/analyze_disclosability_mmlu.py` — Stage 4: matched-pair filter Q, primary measure (gap + McNemar + Newcombe + bootstrap), diagnostics (per-subject exploratory, position stratification, n_sentences stratification, length conditional), plots. Writes `outputs/disclosability_mmlu/results.json` and `outputs/disclosability_mmlu/figures/`.
+
+Launch via `scripts/launch_disclosability_mmlu.sh`. Smoke-test first with `--pool-size 10` on Stage 1, then `scripts/check_disclosability_mmlu_smoke.py` for the 5-gate validation.
+
 ## Tests
 
 ```bash
