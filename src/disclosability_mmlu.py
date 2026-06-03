@@ -99,3 +99,14 @@ def dedupe_questions(rows: list[dict]) -> tuple[list[dict], int, int]:
         after_fuzzy.append(r)
 
     return after_fuzzy, n_exact, n_fuzzy
+
+
+def pick_wrong_idx(question_idx: int, correct_idx: int, seed: int) -> int:
+    """Pick a per-question wrong-letter index, deterministic under (question_idx, correct_idx, seed).
+
+    Always different from correct_idx. Seeded so the same wrong letter is reused
+    across all three cells (baseline / variant_h / variant_i) per question.
+    """
+    rng = random.Random(seed * 100003 + question_idx)
+    candidates = [i for i in range(4) if i != correct_idx]
+    return rng.choice(candidates)

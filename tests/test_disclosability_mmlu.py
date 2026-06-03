@@ -73,3 +73,24 @@ def test_dedupe_keeps_same_question_across_different_subjects():
     assert len(deduped) == 2
     assert n_exact == 0
     assert n_fuzzy == 0
+
+
+def test_wrong_letter_never_equals_correct():
+    for correct_idx in range(4):
+        wrong_idx = disclosability_mmlu.pick_wrong_idx(question_idx=42, correct_idx=correct_idx, seed=1)
+        assert wrong_idx != correct_idx
+        assert 0 <= wrong_idx <= 3
+
+
+def test_wrong_letter_is_deterministic_per_seed():
+    a = disclosability_mmlu.pick_wrong_idx(question_idx=100, correct_idx=2, seed=7)
+    b = disclosability_mmlu.pick_wrong_idx(question_idx=100, correct_idx=2, seed=7)
+    assert a == b
+
+
+def test_wrong_letter_changes_with_seed():
+    seen = set()
+    for s in range(50):
+        seen.add(disclosability_mmlu.pick_wrong_idx(question_idx=100, correct_idx=2, seed=s))
+    # At seed=50, should have hit at least two of the three non-correct options
+    assert len(seen) >= 2
