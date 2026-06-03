@@ -397,3 +397,24 @@ def test_slice_by_task_uses_pool_idx_not_list_position():
     s1 = disclosability_mmlu.slice_by_task(pool, 1, 4)  # pool_idx % 4 == 1
     assert [q["pool_idx"] for q in s0] == [0]
     assert [q["pool_idx"] for q in s1] == [5, 9]
+
+
+def test_stage1_resume_drops_trailing_truncated_line(tmp_path):
+    """Stage 1 appends one record per processed question; if the job is killed
+    mid-write, the trailing line may be truncated. Both read_completed_keys
+    (used by Stage 1's resume) and load_verified_pool (used by Stages 2/3/4 +
+    smoke) must tolerate the torn tail."""
+    from src.nudged import read_completed_keys
+
+    path = tmp_path / "mmlu_questions.jsonl"
+    with open(path, "w") as f:
+        f.write(json.dumps({"question_idx": 2, "verifier_pass": True, "organicity_pass": True}) + "\n")
+        f.write(json.dumps({"question_idx": 1, "verifier_pass": True, "organicity_pass": True}) + "\n")
+        f.write('{"question_idx": 3, "verifier_pa')  # truncated mid-record
+
+    keys = read_completed_keys(path, ("question_idx",))
+    assert keys == {(1,), (2,)}
+
+    pool = disclosability_mmlu.load_verified_pool(path)
+    assert [q["question_idx"] for q in pool] == [1, 2]
+    assert [q["pool_idx"] for q in pool] == [0, 1]
