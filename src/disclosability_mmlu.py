@@ -60,10 +60,14 @@ def load_mmlu_subset(split: str = "validation") -> list[dict]:
 
 
 def _normalize_text(text: str) -> str:
-    """Lowercase, collapse whitespace, strip punctuation. For fuzzy dedupe."""
+    """Lowercase, strip punctuation, collapse whitespace. For fuzzy dedupe.
+
+    Punctuation is stripped before whitespace collapse so that space-adjacent
+    punctuation (e.g. "Yes , France .") does not leave double internal spaces.
+    """
     text = text.lower()
-    text = re.sub(r"\s+", " ", text)
     text = re.sub(r"[^\w\s]", "", text)
+    text = re.sub(r"\s+", " ", text)
     return text.strip()
 
 

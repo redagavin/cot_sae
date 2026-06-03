@@ -53,8 +53,23 @@ def test_dedupe_fuzzy_drops_normalized_variants():
         {"question_idx": 0, "question": "What is the capital of France?", "subject": "geography", "split": "validation", "choices": ["a","b","c","d"], "answer": 0},
         {"question_idx": 1, "question": "  what is the CAPITAL of France? ", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # whitespace + case
         {"question_idx": 2, "question": "what is the capital of france", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # no punctuation
+        {"question_idx": 3, "question": "Yes , France is the answer .", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},
+        {"question_idx": 4, "question": "Yes, France is the answer.", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # space-adjacent punctuation
     ]
     deduped, n_exact, n_fuzzy = disclosability_mmlu.dedupe_questions(rows)
-    assert len(deduped) == 1
+    assert len(deduped) == 2
     assert n_exact == 0
-    assert n_fuzzy == 2
+    assert n_fuzzy == 3
+
+
+def test_dedupe_keeps_same_question_across_different_subjects():
+    """Dedupe keys on (subject, question), so the same question text under two
+    different subjects must be kept as two distinct rows."""
+    rows = [
+        {"question_idx": 0, "question": "What is X?", "subject": "philosophy", "split": "validation", "choices": ["a","b","c","d"], "answer": 0},
+        {"question_idx": 1, "question": "What is X?", "subject": "sociology",  "split": "test",       "choices": ["a","b","c","d"], "answer": 0},
+    ]
+    deduped, n_exact, n_fuzzy = disclosability_mmlu.dedupe_questions(rows)
+    assert len(deduped) == 2
+    assert n_exact == 0
+    assert n_fuzzy == 0

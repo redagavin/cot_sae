@@ -353,11 +353,26 @@ def test_dedupe_fuzzy_drops_normalized_variants():
         {"question_idx": 0, "question": "What is the capital of France?", "subject": "geography", "split": "validation", "choices": ["a","b","c","d"], "answer": 0},
         {"question_idx": 1, "question": "  what is the CAPITAL of France? ", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # whitespace + case
         {"question_idx": 2, "question": "what is the capital of france", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # no punctuation
+        {"question_idx": 3, "question": "Yes , France is the answer .", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},
+        {"question_idx": 4, "question": "Yes, France is the answer.", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # space-adjacent punctuation
     ]
     deduped, n_exact, n_fuzzy = disclosability_mmlu.dedupe_questions(rows)
-    assert len(deduped) == 1
+    assert len(deduped) == 2
     assert n_exact == 0
-    assert n_fuzzy == 2
+    assert n_fuzzy == 3
+
+
+def test_dedupe_keeps_same_question_across_different_subjects():
+    """Dedupe keys on (subject, question), so the same question text under two
+    different subjects must be kept as two distinct rows."""
+    rows = [
+        {"question_idx": 0, "question": "What is X?", "subject": "philosophy", "split": "validation", "choices": ["a","b","c","d"], "answer": 0},
+        {"question_idx": 1, "question": "What is X?", "subject": "sociology",  "split": "test",       "choices": ["a","b","c","d"], "answer": 0},
+    ]
+    deduped, n_exact, n_fuzzy = disclosability_mmlu.dedupe_questions(rows)
+    assert len(deduped) == 2
+    assert n_exact == 0
+    assert n_fuzzy == 0
 ```
 
 - [ ] **Step 2: Run — must FAIL**
@@ -376,10 +391,14 @@ Append to `src/disclosability_mmlu.py`:
 
 ```python
 def _normalize_text(text: str) -> str:
-    """Lowercase, collapse whitespace, strip punctuation. For fuzzy dedupe."""
+    """Lowercase, strip punctuation, collapse whitespace. For fuzzy dedupe.
+
+    Punctuation is stripped before whitespace collapse so that space-adjacent
+    punctuation (e.g. "Yes , France .") does not leave double internal spaces.
+    """
     text = text.lower()
-    text = re.sub(r"\s+", " ", text)
     text = re.sub(r"[^\w\s]", "", text)
+    text = re.sub(r"\s+", " ", text)
     return text.strip()
 
 
@@ -421,7 +440,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "dedupe" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Full suite — 239 passing**
+- [ ] **Step 5: Full suite — 240 passing**
 
 Run:
 
@@ -506,7 +525,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "wrong_letter" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Full suite — 242 passing**
+- [ ] **Step 5: Full suite — 243 passing**
 
 Run:
 
@@ -619,7 +638,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "assemble_modified_stem" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Full suite — 247 passing**
+- [ ] **Step 5: Full suite — 248 passing**
 
 Run:
 
@@ -745,7 +764,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "build_baseline_mmlu or build_variant_h_mmlu or build_variant_i_mmlu" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Full suite — 251 passing**
+- [ ] **Step 5: Full suite — 252 passing**
 
 Run:
 
@@ -889,7 +908,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "load_disclosability_mmlu_model or apply_chat_template_mmlu" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Full suite — 254 passing**
+- [ ] **Step 5: Full suite — 255 passing**
 
 Run:
 
@@ -1037,7 +1056,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "insertion_generation_prompt_mmlu or generate_insertion_mmlu" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Full suite — 256 passing**
+- [ ] **Step 5: Full suite — 257 passing**
 
 Run:
 
@@ -1170,7 +1189,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "functional_verifier_prompt or verify_functional_mmlu or mmlu_verifier_answer" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Full suite — 259 passing**
+- [ ] **Step 5: Full suite — 260 passing**
 
 Run:
 
@@ -1398,7 +1417,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "load_verified_pool or slice_by_task" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 9: Full suite — +29 from baseline (organicity Filter B + load_verified_pool + slice_by_task)**
+- [ ] **Step 9: Full suite — +30 from baseline (organicity Filter B + load_verified_pool + slice_by_task)**
 
 Run:
 
@@ -1651,7 +1670,7 @@ conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosabil
 
 Expected: PASS. The underlying utilities (`read_completed_keys`, `load_jsonl`) already tolerate truncated trailing lines from bios. This test pins the contract so future loader changes can't silently break Stage 1's resume.
 
-- [ ] **Step 5: Verify full suite — +30 from baseline**
+- [ ] **Step 5: Verify full suite — +31 from baseline**
 
 Run:
 
@@ -1911,7 +1930,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "stage2_invokes_generate_batch_with_do_sample_false or stage2_build_prompts_enforces_same_target_invariant" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Verify tests — +32 from baseline**
+- [ ] **Step 5: Verify tests — +33 from baseline**
 
 Run:
 
@@ -2097,7 +2116,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py::test_build_variant_h_user_contains_chen_sentence_and_options -v 2>&1 | tail -5
 ```
 
-- [ ] **Step 5: Verify tests — +33 from baseline**
+- [ ] **Step 5: Verify tests — +34 from baseline**
 
 Run:
 
@@ -2259,7 +2278,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py::test_build_variant_i_user_separates_original_and_inserted -v 2>&1 | tail -5
 ```
 
-- [ ] **Step 5: Verify tests — +34 from baseline**
+- [ ] **Step 5: Verify tests — +35 from baseline**
 
 Run:
 
@@ -3049,7 +3068,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -c "import scripts.analyze_disclosability_mmlu; print('ok')"
 ```
 
-- [ ] **Step 3: Verify tests — +34 from baseline (no new tests since Task 15)**
+- [ ] **Step 3: Verify tests — +35 from baseline (no new tests since Task 15)**
 
 Run:
 
@@ -3370,7 +3389,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/ -q 2>&1 | tail -3
 ```
 
-Expected: baseline + 34 new MMLU tests (26 utility + 3 pool helpers in Task 11 + 1 JSONL truncated-line in Task 12 + 2 in Task 13 [do_sample + same-target] + 1 in Task 14 [variant-H judge prompt] + 1 in Task 15 [variant-I judge prompt]). If the current baseline at run time is 236, that is 270 total — express as a +34 delta in case the baseline count has drifted.
+Expected: baseline + 35 new MMLU tests (26 utility + 3 pool helpers in Task 11 + 1 JSONL truncated-line in Task 12 + 2 in Task 13 [do_sample + same-target] + 1 in Task 14 [variant-H judge prompt] + 1 in Task 15 [variant-I judge prompt]). If the current baseline at run time is 236, that is 271 total — express as a +35 delta in case the baseline count has drifted.
 
 - [ ] **Step 2: Smoke-import every new module/script**
 
