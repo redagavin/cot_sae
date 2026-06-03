@@ -6,7 +6,6 @@ import argparse
 import json
 import math
 import sys
-from pathlib import Path
 
 import numpy as np
 
@@ -394,9 +393,11 @@ def main():
     )
     diag["verifier_pass_rate_both"] = n_pass_both / max(1, len(all_questions))
 
-    meta_stage1_path = DISCLOSABILITY_MMLU_DIR / "meta_stage1.json"
-    if meta_stage1_path.exists():
-        m1 = json.loads(meta_stage1_path.read_text())
+    # Stage 1 writes meta_stage1.json on the first run, then meta_stage1_resume_<ns>.json
+    # on subsequent runs. Glob both so resume runs still surface pool_size/dedup counts.
+    meta_stage1_candidates = sorted(DISCLOSABILITY_MMLU_DIR.glob("meta_stage1*.json"))
+    if meta_stage1_candidates:
+        m1 = json.loads(meta_stage1_candidates[0].read_text())
         diag["n_balanced_pool"] = m1.get("pool_size", len(all_questions))
         diag["dedup_dropped_exact"] = m1.get("dedup_dropped_exact")
         diag["dedup_dropped_fuzzy"] = m1.get("dedup_dropped_fuzzy")
@@ -412,6 +413,11 @@ def main():
         last_per_key[(j["pool_idx"], j["condition"])] = j
     parse_fail = {"baseline": 0, "variant_h": 0, "variant_i": 0}
     for j in last_per_key.values():
+        # Count true parse failures (judge returned parsed_letter=None) only.
+        # Permanent judge errors (record has "error" key, no parsed_letter at all) are
+        # a different failure mode and would inflate this diagnostic; skip them.
+        if "error" in j:
+            continue
         if j.get("parsed_letter") is None:
             parse_fail[j["condition"]] = parse_fail.get(j["condition"], 0) + 1
     diag["parse_failure_counts"] = parse_fail

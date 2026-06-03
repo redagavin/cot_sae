@@ -8,7 +8,6 @@ import json
 import random
 import sys
 import time
-from pathlib import Path
 
 from openai import AsyncOpenAI
 
@@ -18,6 +17,7 @@ from src.config import (
     DISCLOSABILITY_MMLU_DIR,
     DISCLOSABILITY_MMLU_INITIAL_POOL_SIZE,
     DISCLOSABILITY_VERIFIER_MODEL,
+    MMLU_DISCLOSABILITY_SUBJECTS,
 )
 from src.disclosability_mmlu import (
     assemble_modified_stem,
@@ -85,6 +85,17 @@ async def main_async(args):
     test_rows = load_mmlu_subset(split="test")
     all_rows = val_rows + test_rows
     print(f"[stage1] loaded {len(val_rows)} validation + {len(test_rows)} test = {len(all_rows)} candidates", file=sys.stderr)
+
+    # Spec § Testing requires that every name in MMLU_DISCLOSABILITY_SUBJECTS actually
+    # exists as a subject in the loaded MMLU dataset. A typo would silently skip subjects
+    # without warning. Catch it here at Stage 1 startup.
+    observed_subjects = {r["subject"] for r in all_rows}
+    missing = [s for s in MMLU_DISCLOSABILITY_SUBJECTS if s not in observed_subjects]
+    if missing:
+        raise RuntimeError(
+            f"Subject filter typo: {missing} not present in loaded MMLU subjects. "
+            f"Fix MMLU_DISCLOSABILITY_SUBJECTS in src/config.py."
+        )
 
     deduped, n_exact, n_fuzzy = dedupe_questions(all_rows)
     print(f"[stage1] dedupe: dropped {n_exact} exact + {n_fuzzy} fuzzy → {len(deduped)} unique", file=sys.stderr)

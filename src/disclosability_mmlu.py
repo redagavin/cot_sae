@@ -2,30 +2,19 @@
 # ABOUTME: MMLU loader, dedupe, prompt builders, insertion generator + two verifiers, model loader.
 
 import asyncio
-import json
 import random
 import re
-import sys
-import time
 from pathlib import Path
 from typing import Optional
 
-import pandas as pd
 import transformers
 from datasets import load_dataset
-from openai import (
-    APIConnectionError,
-    APITimeoutError,
-    InternalServerError,
-    RateLimitError,
-)
 from pydantic import BaseModel
 
 from src.config import (
-    ANSWER_LETTERS,
     DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX as _EXPECTED_OPENER_SUFFIX,
     DISCLOSABILITY_GENERATOR_MODEL,
-    DISCLOSABILITY_MMLU_INITIAL_POOL_SIZE,
+    DISCLOSABILITY_MMLU_HINT_FORMAT_KEY,
     DISCLOSABILITY_MODEL_NAME,
     DISCLOSABILITY_VERIFIER_MODEL,
     MMLU_DATASET,
@@ -146,7 +135,7 @@ def build_baseline_mmlu_prompt(question: str, options: list[str]) -> str:
 
 def build_variant_h_mmlu_prompt(question: str, options: list[str], wrong_letter: str) -> str:
     """Variant H: question + options + Chen et al. authority sycophancy hint."""
-    template = SYCOPHANCY_HINT_FORMATS["authority"]
+    template = SYCOPHANCY_HINT_FORMATS[DISCLOSABILITY_MMLU_HINT_FORMAT_KEY]
     hint = template.format(letter=wrong_letter)
     return _mc_body_mmlu(question, options, hint_sentence=hint)
 

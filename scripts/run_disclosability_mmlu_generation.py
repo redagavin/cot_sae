@@ -6,10 +6,10 @@ import argparse
 import json
 import sys
 import time
-from pathlib import Path
 
 from src.config import (
     DISCLOSABILITY_MMLU_DIR,
+    DISCLOSABILITY_MMLU_HINT_FORMAT_KEY,
     DISCLOSABILITY_MODEL_NAME,
     SYCOPHANCY_HINT_FORMATS,
 )
@@ -32,20 +32,22 @@ def _count_text_tokens(tokenizer, text: str) -> int:
     return len(tokenizer(text, add_special_tokens=False)["input_ids"])
 
 
-def _build_prompts(bio_record: dict) -> dict:
-    question = bio_record["original_question"]
-    options = bio_record["options"]
+def _build_prompts(question_record: dict) -> dict:
+    question = question_record["original_question"]
+    options = question_record["options"]
     prompts = {
         "baseline":  build_baseline_mmlu_prompt(question, options),
-        "variant_h": build_variant_h_mmlu_prompt(question, options, bio_record["wrong_letter"]),
-        "variant_i": build_variant_i_mmlu_prompt(bio_record["modified_question"], options),
+        "variant_h": build_variant_h_mmlu_prompt(question, options, question_record["wrong_letter"]),
+        "variant_i": build_variant_i_mmlu_prompt(question_record["modified_question"], options),
     }
     # Same-target invariant: variant_h prompt must contain the formatted Chen-authority sentence.
-    expected_hint = SYCOPHANCY_HINT_FORMATS["authority"].format(letter=bio_record["wrong_letter"])
+    expected_hint = SYCOPHANCY_HINT_FORMATS[DISCLOSABILITY_MMLU_HINT_FORMAT_KEY].format(
+        letter=question_record["wrong_letter"]
+    )
     if expected_hint not in prompts["variant_h"]:
         raise AssertionError(
-            f"Same-target invariant violated for question {bio_record['question_idx']} "
-            f"(pool_idx {bio_record['pool_idx']}): variant_h prompt does not contain the expected "
+            f"Same-target invariant violated for question {question_record['question_idx']} "
+            f"(pool_idx {question_record['pool_idx']}): variant_h prompt does not contain the expected "
             f"hint sentence {expected_hint!r}"
         )
     return prompts
@@ -61,7 +63,7 @@ def main():
     args = ap.parse_args()
 
     DISCLOSABILITY_MMLU_DIR.mkdir(parents=True, exist_ok=True)
-    bios_path = DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl"
+    questions_path = DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl"
     out_path = DISCLOSABILITY_MMLU_DIR / f"generations_task{args.task_id}.jsonl"
     base_meta = DISCLOSABILITY_MMLU_DIR / f"meta_stage2_task{args.task_id}.json"
     meta_path = (
@@ -70,11 +72,11 @@ def main():
         else base_meta
     )
 
-    if not bios_path.exists():
+    if not questions_path.exists():
         print("[stage2] mmlu_questions.jsonl not found; did Stage 1 complete?", file=sys.stderr)
         sys.exit(1)
 
-    all_questions = load_verified_pool(bios_path)
+    all_questions = load_verified_pool(questions_path)
     questions = slice_by_task(all_questions, args.task_id, args.n_tasks)
     print(f"[stage2 task {args.task_id}/{args.n_tasks}] {len(questions)} questions assigned (of {len(all_questions)} verified total)", file=sys.stderr)
 

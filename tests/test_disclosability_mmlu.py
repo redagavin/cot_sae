@@ -5,8 +5,6 @@ import asyncio
 import json
 from unittest.mock import AsyncMock, MagicMock
 
-import numpy as np
-import pandas as pd
 import pytest
 
 from src import disclosability_mmlu

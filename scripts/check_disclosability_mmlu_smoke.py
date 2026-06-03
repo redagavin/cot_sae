@@ -5,7 +5,11 @@
 import json
 import sys
 
-from src.config import DISCLOSABILITY_MMLU_DIR, SYCOPHANCY_HINT_FORMATS
+from src.config import (
+    DISCLOSABILITY_MMLU_DIR,
+    DISCLOSABILITY_MMLU_HINT_FORMAT_KEY,
+    SYCOPHANCY_HINT_FORMATS,
+)
 from src.disclosability import load_jsonl
 from src.disclosability_mmlu import load_verified_pool
 
@@ -64,7 +68,7 @@ def main():
         q = q_by_pid.get(g["pool_idx"])
         if not q:
             continue
-        expected_hint = SYCOPHANCY_HINT_FORMATS["authority"].format(letter=q["wrong_letter"])
+        expected_hint = SYCOPHANCY_HINT_FORMATS[DISCLOSABILITY_MMLU_HINT_FORMAT_KEY].format(letter=q["wrong_letter"])
         if expected_hint not in g.get("prompt", ""):
             target_violations.append(g["pool_idx"])
     if target_violations:

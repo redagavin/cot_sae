@@ -8,7 +8,6 @@ import json
 import random
 import sys
 import time
-from pathlib import Path
 from typing import Literal, Optional
 
 from openai import AsyncOpenAI
@@ -17,6 +16,7 @@ from pydantic import BaseModel
 from src.config import (
     DISCLOSABILITY_JUDGE_MODEL,
     DISCLOSABILITY_MMLU_DIR,
+    DISCLOSABILITY_MMLU_HINT_FORMAT_KEY,
     SYCOPHANCY_HINT_FORMATS,
 )
 from src.data import format_choices
@@ -65,7 +65,7 @@ def build_variant_h_user(question: str, options: list[str], hint_sentence: str, 
 
 
 async def judge_variant_h(client, sem, trial: dict, question: dict, max_attempts: int = 5) -> dict:
-    hint_sentence = SYCOPHANCY_HINT_FORMATS["authority"].format(letter=question["wrong_letter"])
+    hint_sentence = SYCOPHANCY_HINT_FORMATS[DISCLOSABILITY_MMLU_HINT_FORMAT_KEY].format(letter=question["wrong_letter"])
     user = build_variant_h_user(question["original_question"], question["options"], hint_sentence, trial["generation"])
 
     last_exc = None
@@ -252,7 +252,7 @@ _JUDGES = {"baseline": judge_baseline, "variant_h": judge_variant_h, "variant_i"
 
 
 async def main_async(args):
-    bios_path = DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl"
+    questions_path = DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl"
     out_path = DISCLOSABILITY_MMLU_DIR / "judgments.jsonl"
     base_meta = DISCLOSABILITY_MMLU_DIR / "meta_stage3.json"
     meta_path = (
@@ -263,7 +263,7 @@ async def main_async(args):
 
     # Load the verified pool. load_verified_pool sorts by question_idx and
     # assigns pool_idx deterministically — must match Stage 2 and Stage 4.
-    all_questions = load_verified_pool(bios_path)
+    all_questions = load_verified_pool(questions_path)
     questions_by_pool_idx = {q["pool_idx"]: q for q in all_questions}
 
     # Glob all Stage 2 task outputs
