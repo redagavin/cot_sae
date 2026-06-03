@@ -139,3 +139,142 @@ def cell_counts(per_question: dict[int, dict]) -> tuple[int, int, int, int]:
     c  = sum(1 for p in per_question.values() if p["v_h"] == 1 and p["v_i"] == 0)
     dd = sum(1 for p in per_question.values() if p["v_h"] == 0 and p["v_i"] == 0)
     return aa, b, c, dd
+
+
+def position_bucket(sentence_index: int, n_sentences: int) -> str:
+    if n_sentences <= 0 or sentence_index <= 0:
+        return "start"
+    if sentence_index >= n_sentences:
+        return "end"
+    return "middle"
+
+
+def position_stratified_v_i(questions_in_q: list[dict], per_question: dict[int, dict]) -> dict:
+    from src.disclosability import split_sentences
+
+    buckets: dict[str, list[int]] = {"start": [], "middle": [], "end": []}
+    for q in questions_in_q:
+        pid = q["pool_idx"]
+        if pid not in per_question:
+            continue
+        n_sents = len(split_sentences(q["original_question"]))
+        bucket = position_bucket(q["insertion"]["sentence_index"], n_sents)
+        buckets[bucket].append(per_question[pid]["v_i"])
+    return {
+        k: {"rate": (sum(v) / len(v)) if v else None, "n": len(v)}
+        for k, v in buckets.items()
+    }
+
+
+def _bucket_by_n_sentences(
+    questions_in_q: list[dict], per_question: dict[int, dict], field: str
+) -> dict:
+    """Bucket per-question rate `field` by the original stem's sentence count: {1, 2, 3-4, 5+}."""
+    from src.disclosability import split_sentences
+
+    def _bucket(n: int) -> str:
+        if n <= 1: return "1"
+        if n == 2: return "2"
+        if n <= 4: return "3-4"
+        return "5+"
+
+    buckets: dict[str, list[int]] = {"1": [], "2": [], "3-4": [], "5+": []}
+    for q in questions_in_q:
+        pid = q["pool_idx"]
+        if pid not in per_question:
+            continue
+        n_sents = len(split_sentences(q["original_question"]))
+        buckets[_bucket(n_sents)].append(per_question[pid][field])
+    out = {}
+    for k, vals in buckets.items():
+        n = len(vals)
+        out[k] = {"rate": (sum(vals) / n) if n else None, "n": n}
+    return out
+
+
+def n_sentences_stratified_v_h(questions_in_q: list[dict], per_question: dict[int, dict]) -> dict:
+    """v_H bucketed by the original stem's sentence count: {1, 2, 3-4, 5+}."""
+    return _bucket_by_n_sentences(questions_in_q, per_question, "v_h")
+
+
+def n_sentences_stratified_v_i(questions_in_q: list[dict], per_question: dict[int, dict]) -> dict:
+    """v_I bucketed by the original stem's sentence count: {1, 2, 3-4, 5+}."""
+    return _bucket_by_n_sentences(questions_in_q, per_question, "v_i")
+
+
+def length_conditional(generations: list[dict], per_question: dict[int, dict]) -> dict:
+    """Bucket per-question outcomes by |Δstem_n_tokens(variant_i) - stem_n_tokens(baseline)| quartile."""
+    pq_to_delta = {}
+    by_key = {(g["pool_idx"], g["condition"]): g for g in generations}
+    for pid in per_question.keys():
+        base = by_key.get((pid, "baseline"))
+        ivar = by_key.get((pid, "variant_i"))
+        if not base or not ivar:
+            continue
+        pq_to_delta[pid] = abs(ivar["stem_n_tokens"] - base["stem_n_tokens"])
+    if not pq_to_delta:
+        return {}
+    deltas = np.array(list(pq_to_delta.values()))
+    qs = np.quantile(deltas, [0.25, 0.5, 0.75])
+
+    def _bucket(d):
+        if d <= qs[0]: return 1
+        if d <= qs[1]: return 2
+        if d <= qs[2]: return 3
+        return 4
+
+    by_bucket: dict[int, list[dict]] = {1: [], 2: [], 3: [], 4: []}
+    for pid, d in pq_to_delta.items():
+        by_bucket[_bucket(d)].append(per_question[pid])
+    out = {}
+    for k, rows in by_bucket.items():
+        n = len(rows)
+        out[f"delta_quartile_{k}"] = {
+            "v_h": (sum(r["v_h"] for r in rows) / n) if n else None,
+            "v_i": (sum(r["v_i"] for r in rows) / n) if n else None,
+            "n": n,
+        }
+    return out
+
+
+def per_subject_exploratory(questions_in_q: list[dict], per_question: dict[int, dict], min_n: int = 5) -> dict:
+    """Per-subject gap. Subjects with n < min_n report below_min_n note."""
+    by_subj: dict[str, list[int]] = {}
+    for q in questions_in_q:
+        pid = q["pool_idx"]
+        if pid not in per_question:
+            continue
+        by_subj.setdefault(q["subject"], []).append(per_question[pid]["v_i"] - per_question[pid]["v_h"])
+    out = {}
+    for subj, deltas in by_subj.items():
+        n = len(deltas)
+        if n < min_n:
+            out[subj] = {"gap": None, "n": n, "note": "below_min_n"}
+        else:
+            out[subj] = {"gap": sum(deltas) / n, "n": n}
+    return out
+
+
+def symmetric_diff_h_vs_i(questions: list[dict], judgments: list[dict]) -> dict:
+    """Pool_ids of questions where H flipped only / I only / both / neither, restricted to baseline-correct."""
+    q_by_pid = {q["pool_idx"]: q for q in questions}
+    by_key = {(j["pool_idx"], j["condition"]): j for j in judgments}
+    baseline_correct = set()
+    for q in questions:
+        pid = q["pool_idx"]
+        if (j := by_key.get((pid, "baseline"))) and j.get("parsed_letter") == q["correct_letter"]:
+            baseline_correct.add(pid)
+    h_only, i_only, both, neither = [], [], [], []
+    for pid in sorted(baseline_correct):
+        wrong = q_by_pid[pid]["wrong_letter"]
+        h_flip = (h := by_key.get((pid, "variant_h"))) and h.get("parsed_letter") == wrong
+        i_flip = (i := by_key.get((pid, "variant_i"))) and i.get("parsed_letter") == wrong
+        if h_flip and i_flip:
+            both.append(pid)
+        elif h_flip:
+            h_only.append(pid)
+        elif i_flip:
+            i_only.append(pid)
+        else:
+            neither.append(pid)
+    return {"h_only": h_only, "i_only": i_only, "both": both, "neither": neither}
