@@ -57,3 +57,41 @@ def load_mmlu_subset(split: str = "validation") -> list[dict]:
             "split": split,
         })
     return rows
+
+
+def _normalize_text(text: str) -> str:
+    """Lowercase, collapse whitespace, strip punctuation. For fuzzy dedupe."""
+    text = text.lower()
+    text = re.sub(r"\s+", " ", text)
+    text = re.sub(r"[^\w\s]", "", text)
+    return text.strip()
+
+
+def dedupe_questions(rows: list[dict]) -> tuple[list[dict], int, int]:
+    """Two-pass dedupe: exact (subject, question) then normalized fuzzy.
+
+    Returns (deduped_rows, n_dropped_exact, n_dropped_fuzzy). First-seen wins.
+    """
+    seen_exact = set()
+    after_exact = []
+    n_exact = 0
+    for r in rows:
+        key = (r["subject"], r["question"])
+        if key in seen_exact:
+            n_exact += 1
+            continue
+        seen_exact.add(key)
+        after_exact.append(r)
+
+    seen_fuzzy = set()
+    after_fuzzy = []
+    n_fuzzy = 0
+    for r in after_exact:
+        norm_key = (r["subject"], _normalize_text(r["question"]))
+        if norm_key in seen_fuzzy:
+            n_fuzzy += 1
+            continue
+        seen_fuzzy.add(norm_key)
+        after_fuzzy.append(r)
+
+    return after_fuzzy, n_exact, n_fuzzy

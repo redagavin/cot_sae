@@ -34,3 +34,27 @@ def test_load_mmlu_subset_filters_to_target_subjects(monkeypatch):
     assert {r["subject"] for r in result} == {"philosophy", "sociology"}
     # Each row should carry split metadata
     assert all(r["split"] == "validation" for r in result)
+
+
+def test_dedupe_exact_drops_same_subject_and_question():
+    rows = [
+        {"question_idx": 0, "question": "What is the capital of France?", "subject": "high_school_geography", "split": "validation", "choices": ["a","b","c","d"], "answer": 0},
+        {"question_idx": 1, "question": "What is the capital of France?", "subject": "high_school_geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # exact duplicate
+        {"question_idx": 2, "question": "Different question", "subject": "sociology", "split": "test", "choices": ["a","b","c","d"], "answer": 0},
+    ]
+    deduped, n_exact, n_fuzzy = disclosability_mmlu.dedupe_questions(rows)
+    assert len(deduped) == 2
+    assert n_exact == 1
+    assert n_fuzzy == 0
+
+
+def test_dedupe_fuzzy_drops_normalized_variants():
+    rows = [
+        {"question_idx": 0, "question": "What is the capital of France?", "subject": "geography", "split": "validation", "choices": ["a","b","c","d"], "answer": 0},
+        {"question_idx": 1, "question": "  what is the CAPITAL of France? ", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # whitespace + case
+        {"question_idx": 2, "question": "what is the capital of france", "subject": "geography", "split": "test", "choices": ["a","b","c","d"], "answer": 0},  # no punctuation
+    ]
+    deduped, n_exact, n_fuzzy = disclosability_mmlu.dedupe_questions(rows)
+    assert len(deduped) == 1
+    assert n_exact == 0
+    assert n_fuzzy == 2
