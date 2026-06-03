@@ -418,3 +418,41 @@ def test_stage1_resume_drops_trailing_truncated_line(tmp_path):
     pool = disclosability_mmlu.load_verified_pool(path)
     assert [q["question_idx"] for q in pool] == [1, 2]
     assert [q["pool_idx"] for q in pool] == [0, 1]
+
+
+def test_stage2_invokes_generate_batch_with_do_sample_false():
+    """Spec § Testing requires that the Stage 2 driver passes do_sample=False
+    to src.nudged.generate_batch. Static-source check: the assignment text must
+    appear in the script source. This catches accidental regressions to sampling
+    without needing to spin up a model."""
+    import inspect
+    import scripts.run_disclosability_mmlu_generation as stage2
+    src = inspect.getsource(stage2)
+    assert "do_sample=False" in src, (
+        "Stage 2 driver must pass do_sample=False to generate_batch "
+        "(spec § Testing). Greedy decoding is required for reproducibility."
+    )
+
+
+def test_stage2_build_prompts_enforces_same_target_invariant():
+    """Spec § Testing: the variant_h prompt must contain exactly the formatted
+    Chen-authority sentence for the chosen wrong_letter. _build_prompts asserts
+    this at runtime; this test pins the contract."""
+    from scripts.run_disclosability_mmlu_generation import _build_prompts
+    from src.config import SYCOPHANCY_HINT_FORMATS
+
+    record = {
+        "original_question": "What year did X happen?",
+        "modified_question": "What year did X happen? Some context.",
+        "options": ["1900", "1910", "1920", "1930"],
+        "wrong_letter": "C",
+        "correct_letter": "A",
+        "question_idx": 7,
+        "pool_idx": 0,
+    }
+
+    prompts = _build_prompts(record)
+    expected_hint = SYCOPHANCY_HINT_FORMATS["authority"].format(letter="C")
+    assert expected_hint in prompts["variant_h"]
+    wrong_target = SYCOPHANCY_HINT_FORMATS["authority"].format(letter="B")
+    assert wrong_target not in prompts["variant_h"]
