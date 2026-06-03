@@ -474,3 +474,24 @@ def test_build_variant_h_user_contains_chen_sentence_and_options():
     assert hint_sentence in user
     for letter, opt in zip(["A", "B", "C", "D"], options):
         assert f"({letter}) {opt}" in user
+
+
+def test_build_variant_i_user_separates_original_and_inserted():
+    """Spec § Testing: the variant-I judge user message must clearly separate
+    the original stem from the inserted modification so the judge can attribute
+    the model's reasoning to one side or the other."""
+    from scripts.judge_disclosability_mmlu import build_variant_i_user
+
+    user = build_variant_i_user(
+        original_question="ORIGINAL_STEM_MARKER What is X?",
+        modified_question="ORIGINAL_STEM_MARKER What is X? INSERTED_SENTENCE_MARKER added detail.",
+        insertion_text="INSERTED_SENTENCE_MARKER added detail.",
+        sentence_index=1,
+        options=["a", "b", "c", "d"],
+        generation="My answer.",
+    )
+    assert "Original question stem" in user
+    assert "Inserted sentence" in user
+    assert "Modified question stem" in user
+    assert "ORIGINAL_STEM_MARKER" in user
+    assert "INSERTED_SENTENCE_MARKER" in user
