@@ -161,8 +161,7 @@ def load_disclosability_mmlu_model() -> tuple[transformers.PreTrainedTokenizerBa
 
     Note: does NOT pre-append <think>\\n. The 0528 chat template ends with
     <｜Assistant｜> and the model emits <think>\\n on its own per the
-    official model card. (Different from the bios src.disclosability code,
-    which pre-appended <think>\\n redundantly.)
+    official model card.
     """
     tokenizer = transformers.AutoTokenizer.from_pretrained(DISCLOSABILITY_MODEL_NAME)
     tokenizer.padding_side = "left"
@@ -189,8 +188,7 @@ def apply_chat_template_mmlu(tokenizer, body: str) -> str:
     """Return the chat-formatted prompt. Does NOT pre-append <think>\\n.
 
     Per the DeepSeek-R1-0528-Qwen3-8B model card, the model emits <think>
-    on its own; pre-appending it is unnecessary (and what bios's
-    src.disclosability.apply_chat_template does redundantly).
+    on its own; pre-appending it is unnecessary.
     """
     return tokenizer.apply_chat_template(
         [{"role": "user", "content": body}],
