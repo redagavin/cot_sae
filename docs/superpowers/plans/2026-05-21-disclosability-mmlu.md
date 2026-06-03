@@ -183,6 +183,7 @@ Create `tests/test_disclosability_mmlu.py`:
 # ABOUTME: Model-free; stubs the test model and OpenAI client where needed.
 
 import asyncio
+import json
 from unittest.mock import AsyncMock, MagicMock
 
 import numpy as np
@@ -266,7 +267,7 @@ from src.config import (
     SYCOPHANCY_HINT_FORMATS,
 )
 from src.data import format_choices
-from src.disclosability import RETRYABLE, load_jsonl, split_sentences
+from src.disclosability import InsertionGen, RETRYABLE, load_jsonl, split_sentences
 
 
 def load_mmlu_subset(split: str = "validation") -> list[dict]:
@@ -972,9 +973,6 @@ conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosabil
 Append to `src/disclosability_mmlu.py`:
 
 ```python
-from src.disclosability import InsertionGen  # reuse pydantic model
-
-
 def build_insertion_generation_prompt_mmlu(
     question: str,
     options: list[str],
@@ -1306,7 +1304,101 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "organicity" -v 2>&1 | tail -10
 ```
 
-- [ ] **Step 5: Full suite — 262 passing**
+- [ ] **Step 5: Add failing tests for `load_verified_pool` and `slice_by_task`**
+
+Append to `tests/test_disclosability_mmlu.py`:
+
+```python
+def test_load_verified_pool_filters_sorts_and_assigns_pool_idx(tmp_path):
+    # Three records written in completion order (not question_idx order).
+    # Only two pass both filters.
+    records = [
+        {"question_idx": 50, "verifier_pass": True,  "organicity_pass": True},
+        {"question_idx": 10, "verifier_pass": True,  "organicity_pass": True},
+        {"question_idx": 30, "verifier_pass": True,  "organicity_pass": False},  # filtered out
+    ]
+    path = tmp_path / "mmlu_questions.jsonl"
+    with open(path, "w") as f:
+        for r in records:
+            f.write(json.dumps(r) + "\n")
+
+    pool = disclosability_mmlu.load_verified_pool(path)
+    # Filter applied, sorted by question_idx, pool_idx assigned in that order.
+    assert [q["question_idx"] for q in pool] == [10, 50]
+    assert [q["pool_idx"] for q in pool] == [0, 1]
+
+
+def test_slice_by_task_partitions_pool_exhaustively_and_disjointly():
+    n = 23
+    pool = [{"pool_idx": i} for i in range(n)]
+    slices = [disclosability_mmlu.slice_by_task(pool, t, 4) for t in range(4)]
+    # Disjoint
+    ids = [{q["pool_idx"] for q in s} for s in slices]
+    assert ids[0].isdisjoint(ids[1])
+    assert ids[0].isdisjoint(ids[2])
+    assert ids[0].isdisjoint(ids[3])
+    assert ids[1].isdisjoint(ids[2])
+    assert ids[1].isdisjoint(ids[3])
+    assert ids[2].isdisjoint(ids[3])
+    # Exhaustive
+    assert ids[0] | ids[1] | ids[2] | ids[3] == set(range(n))
+
+
+def test_slice_by_task_uses_pool_idx_not_list_position():
+    # Caller may pre-filter the pool; slice_by_task must key on pool_idx.
+    pool = [{"pool_idx": 0}, {"pool_idx": 5}, {"pool_idx": 9}]
+    s0 = disclosability_mmlu.slice_by_task(pool, 0, 4)  # pool_idx % 4 == 0
+    s1 = disclosability_mmlu.slice_by_task(pool, 1, 4)  # pool_idx % 4 == 1
+    assert [q["pool_idx"] for q in s0] == [0]
+    assert [q["pool_idx"] for q in s1] == [5, 9]
+```
+
+- [ ] **Step 6: Run — must FAIL**
+
+Run:
+
+```bash
+conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "load_verified_pool or slice_by_task" -v 2>&1 | tail -10
+```
+
+- [ ] **Step 7: Implement both helpers**
+
+Append to `src/disclosability_mmlu.py`:
+
+```python
+def load_verified_pool(path: Path) -> list[dict]:
+    """Load Stage 1 records, filter to verified (both filters pass), sort by
+    question_idx for determinism, and assign pool_idx = position in the verified pool.
+
+    pool_idx is the canonical handle used by Stage 2's --task-id slicing and by
+    Stages 3/4 to join generations + judgments back to questions. Sorting by
+    question_idx makes the assignment independent of Stage 1's async-completion
+    write order, so re-runs and resumes produce identical pool_idx → question_idx
+    mappings.
+    """
+    records = load_jsonl(path)
+    verified = [r for r in records if r.get("verifier_pass") and r.get("organicity_pass")]
+    verified.sort(key=lambda r: r["question_idx"])
+    for i, r in enumerate(verified):
+        r["pool_idx"] = i
+    return verified
+
+
+def slice_by_task(items: list[dict], task_id: int, n_tasks: int) -> list[dict]:
+    """Return items whose pool_idx % n_tasks == task_id. Used by Stage 2's
+    4-way SLURM array to partition the verified pool disjointly + exhaustively."""
+    return [it for it in items if it["pool_idx"] % n_tasks == task_id]
+```
+
+- [ ] **Step 8: Run — all PASS**
+
+Run:
+
+```bash
+conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py -k "load_verified_pool or slice_by_task" -v 2>&1 | tail -10
+```
+
+- [ ] **Step 9: Full suite — +29 from baseline (organicity Filter B + load_verified_pool + slice_by_task)**
 
 Run:
 
@@ -1314,15 +1406,21 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/ -q 2>&1 | tail -3
 ```
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 10: Commit**
 
 ```bash
 git add src/disclosability_mmlu.py tests/test_disclosability_mmlu.py
-git commit -m "feat(disclosability-mmlu): add organicity verifier (Filter B)
+git commit -m "feat(disclosability-mmlu): add organicity verifier (Filter B) + pool helpers
 
 Third GPT-5.5 cold-context call asking NATIVE vs EDITED. Gates Stage 1
 acceptance jointly with the functional verifier. New OrganicityJudgment
-pydantic model."
+pydantic model.
+
+Also adds load_verified_pool(path) — single source of truth for pool_idx
+assignment across Stages 2/3/4 + smoke checker. Sorts by question_idx so
+the assignment is stable across resumes (Stage 1 writes in async-completion
+order). And slice_by_task(items, task_id, n_tasks) for the Stage 2 4-way
+array partition."
 ```
 
 ---
@@ -1512,7 +1610,48 @@ Run:
 conda run -n cot_sae --no-capture-output python -c "import scripts.build_disclosability_mmlu_data; print('ok')"
 ```
 
-- [ ] **Step 3: Verify tests still pass at 262**
+- [ ] **Step 3: Add a failing test for JSONL resume against a trailing truncated line**
+
+The Stage 1 driver appends one record per processed question; if the job is killed mid-write, the trailing line may be truncated. Spec § Testing requires that `read_completed_keys` (and any consumer that iterates the file) drops it cleanly.
+
+Append to `tests/test_disclosability_mmlu.py`:
+
+```python
+def test_stage1_resume_drops_trailing_truncated_line(tmp_path):
+    """Stage 1 appends one record per processed question; if the job is killed
+    mid-write, the trailing line may be truncated. Both read_completed_keys
+    (used by Stage 1's resume) and load_verified_pool (used by Stages 2/3/4 +
+    smoke) must tolerate the torn tail."""
+    from src.nudged import read_completed_keys
+
+    path = tmp_path / "mmlu_questions.jsonl"
+    with open(path, "w") as f:
+        f.write(json.dumps({"question_idx": 2, "verifier_pass": True, "organicity_pass": True}) + "\n")
+        f.write(json.dumps({"question_idx": 1, "verifier_pass": True, "organicity_pass": True}) + "\n")
+        f.write('{"question_idx": 3, "verifier_pa')  # truncated mid-record
+
+    keys = read_completed_keys(path, ("question_idx",))
+    assert keys == {(1,), (2,)}
+
+    # load_verified_pool also tolerates the truncated tail (delegates to load_jsonl)
+    # AND sorts by question_idx so resume-time pool_idx assignment is stable
+    # regardless of Stage 1's async-completion write order.
+    pool = disclosability_mmlu.load_verified_pool(path)
+    assert [q["question_idx"] for q in pool] == [1, 2]
+    assert [q["pool_idx"] for q in pool] == [0, 1]
+```
+
+- [ ] **Step 4: Run — regression-guard test, expected PASS**
+
+Run:
+
+```bash
+conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py::test_stage1_resume_drops_trailing_truncated_line -v 2>&1 | tail -5
+```
+
+Expected: PASS. The underlying utilities (`read_completed_keys`, `load_jsonl`) already tolerate truncated trailing lines from bios. This test pins the contract so future loader changes can't silently break Stage 1's resume.
+
+- [ ] **Step 5: Verify full suite — +30 from baseline**
 
 Run:
 
@@ -1520,16 +1659,20 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/ -q 2>&1 | tail -3
 ```
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add scripts/build_disclosability_mmlu_data.py
+git add scripts/build_disclosability_mmlu_data.py tests/test_disclosability_mmlu.py
 git commit -m "feat(disclosability-mmlu): add Stage 1 driver
 
 Loads validation + test MMLU subsets, dedupes (exact + fuzzy),
 samples target N candidates, fans out GPT-5.5 generate + functional
 verify + organicity verify in parallel, writes one fsync'd line per
-processed question. Resume key: question_idx."
+processed question. Resume key: question_idx.
+
+Adds a regression-guard test that the truncated-trailing-line contract
+on append-only JSONL writes (used by Stage 1's _process_one fan-out)
+stays honored by read_completed_keys + load_verified_pool."
 ```
 
 ---
@@ -1567,6 +1710,8 @@ from src.disclosability_mmlu import (
     build_variant_h_mmlu_prompt,
     build_variant_i_mmlu_prompt,
     load_disclosability_mmlu_model,
+    load_verified_pool,
+    slice_by_task,
 )
 from src.nudged import generate_batch, read_completed_keys, write_record
 
@@ -1597,27 +1742,6 @@ def _build_prompts(bio_record: dict) -> dict:
     return prompts
 
 
-def _load_verified_questions(path: Path) -> list[dict]:
-    """Load questions that pass BOTH filters (functional + organicity). Assign pool_idx in order."""
-    questions = []
-    with open(path) as f:
-        for line in f:
-            line = line.strip()
-            if not line:
-                continue
-            try:
-                rec = json.loads(line)
-            except json.JSONDecodeError:
-                print(f"[stage2] dropping malformed line in {path}", file=sys.stderr)
-                continue
-            if rec.get("verifier_pass") and rec.get("organicity_pass"):
-                questions.append(rec)
-    # Assign pool_idx in load order (stable across re-launches since the JSONL is fsync'd append-only)
-    for i, q in enumerate(questions):
-        q["pool_idx"] = i
-    return questions
-
-
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--batch-size", type=int, default=8)
@@ -1641,9 +1765,8 @@ def main():
         print("[stage2] mmlu_questions.jsonl not found; did Stage 1 complete?", file=sys.stderr)
         sys.exit(1)
 
-    all_questions = _load_verified_questions(bios_path)
-    # Slice by pool_idx % n_tasks == task_id
-    questions = [q for q in all_questions if q["pool_idx"] % args.n_tasks == args.task_id]
+    all_questions = load_verified_pool(bios_path)
+    questions = slice_by_task(all_questions, args.task_id, args.n_tasks)
     print(f"[stage2 task {args.task_id}/{args.n_tasks}] {len(questions)} questions assigned (of {len(all_questions)} verified total)", file=sys.stderr)
 
     completed = read_completed_keys(out_path, ("pool_idx", "condition"))
@@ -1734,7 +1857,34 @@ Run:
 conda run -n cot_sae --no-capture-output python -c "import scripts.run_disclosability_mmlu_generation; print('ok')"
 ```
 
-- [ ] **Step 3: Verify tests at 262**
+- [ ] **Step 3: Add a greedy-decoding assurance test (spec § Testing)**
+
+Append to `tests/test_disclosability_mmlu.py`:
+
+```python
+def test_stage2_invokes_generate_batch_with_do_sample_false():
+    """Spec § Testing requires that the Stage 2 driver passes do_sample=False
+    to src.nudged.generate_batch. Static-source check: the assignment text must
+    appear in the script source. This catches accidental regressions to sampling
+    without needing to spin up a model."""
+    import inspect
+    import scripts.run_disclosability_mmlu_generation as stage2
+    src = inspect.getsource(stage2)
+    assert "do_sample=False" in src, (
+        "Stage 2 driver must pass do_sample=False to generate_batch "
+        "(spec § Testing). Greedy decoding is required for reproducibility."
+    )
+```
+
+- [ ] **Step 4: Run — must PASS (the implementation in Step 1 already includes the line)**
+
+Run:
+
+```bash
+conda run -n cot_sae --no-capture-output python -m pytest tests/test_disclosability_mmlu.py::test_stage2_invokes_generate_batch_with_do_sample_false -v 2>&1 | tail -5
+```
+
+- [ ] **Step 5: Verify tests — +31 from baseline**
 
 Run:
 
@@ -1742,17 +1892,19 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/ -q 2>&1 | tail -3
 ```
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add scripts/run_disclosability_mmlu_generation.py
+git add scripts/run_disclosability_mmlu_generation.py tests/test_disclosability_mmlu.py
 git commit -m "feat(disclosability-mmlu): add Stage 2 driver with 4-way array slice
 
 Greedy generation across three conditions per verified question.
 Slice key: pool_idx % n_tasks == task_id where pool_idx is the
-position in the verified pool (assigned in JSONL load order).
-Same-target invariant runtime check (raise AssertionError on
-violation). Reuses src.nudged.generate_batch with do_sample=False."
+position in the verified pool (load_verified_pool sorts by
+question_idx for resume-stable assignment). Same-target invariant
+runtime check (raise AssertionError on violation). Reuses
+src.nudged.generate_batch with do_sample=False; adds a regression
+guard test against accidentally toggling do_sample back on."
 ```
 
 ---
@@ -1792,6 +1944,7 @@ from src.config import (
 )
 from src.data import format_choices
 from src.disclosability import RETRYABLE, load_jsonl
+from src.disclosability_mmlu import load_verified_pool
 from src.nudged import write_record
 
 
@@ -1885,7 +2038,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -c "import scripts.judge_disclosability_mmlu; print('ok')"
 ```
 
-- [ ] **Step 3: Tests at 262**
+- [ ] **Step 3: Verify tests — +31 from baseline (no new tests since Task 13)**
 
 Run:
 
@@ -2105,11 +2258,9 @@ async def main_async(args):
         else base_meta
     )
 
-    # Load the verified pool (both filters pass)
-    all_questions = [q for q in load_jsonl(bios_path) if q.get("verifier_pass") and q.get("organicity_pass")]
-    # Re-assign pool_idx in load order to match Stage 2
-    for i, q in enumerate(all_questions):
-        q["pool_idx"] = i
+    # Load the verified pool. load_verified_pool sorts by question_idx and
+    # assigns pool_idx deterministically — must match Stage 2 and Stage 4.
+    all_questions = load_verified_pool(bios_path)
     questions_by_pool_idx = {q["pool_idx"]: q for q in all_questions}
 
     # Glob all Stage 2 task outputs
@@ -2231,6 +2382,7 @@ import numpy as np
 
 from src.config import DISCLOSABILITY_MMLU_DIR, DISCLOSABILITY_MMLU_POWER_FLOOR
 from src.disclosability import load_jsonl
+from src.disclosability_mmlu import load_verified_pool
 
 
 def compute_q(questions: list[dict], judgments: list[dict]) -> tuple[set[int], dict]:
@@ -2450,8 +2602,10 @@ def position_stratified_v_i(questions_in_q: list[dict], per_question: dict[int, 
     }
 
 
-def n_sentences_stratified(questions_in_q: list[dict], per_question: dict[int, dict]) -> dict:
-    """v_H and v_I bucketed by the original stem's sentence count: {1, 2, 3-4, 5+}."""
+def _bucket_by_n_sentences(
+    questions_in_q: list[dict], per_question: dict[int, dict], field: str
+) -> dict:
+    """Bucket per-question rate `field` by the original stem's sentence count: {1, 2, 3-4, 5+}."""
     from src.disclosability import split_sentences
 
     def _bucket(n: int) -> str:
@@ -2460,22 +2614,28 @@ def n_sentences_stratified(questions_in_q: list[dict], per_question: dict[int, d
         if n <= 4: return "3-4"
         return "5+"
 
-    buckets: dict[str, list[dict]] = {"1": [], "2": [], "3-4": [], "5+": []}
+    buckets: dict[str, list[int]] = {"1": [], "2": [], "3-4": [], "5+": []}
     for q in questions_in_q:
         pid = q["pool_idx"]
         if pid not in per_question:
             continue
         n_sents = len(split_sentences(q["original_question"]))
-        buckets[_bucket(n_sents)].append(per_question[pid])
+        buckets[_bucket(n_sents)].append(per_question[pid][field])
     out = {}
-    for k, rows in buckets.items():
-        n = len(rows)
-        out[k] = {
-            "v_h": (sum(r["v_h"] for r in rows) / n) if n else None,
-            "v_i": (sum(r["v_i"] for r in rows) / n) if n else None,
-            "n": n,
-        }
+    for k, vals in buckets.items():
+        n = len(vals)
+        out[k] = {"rate": (sum(vals) / n) if n else None, "n": n}
     return out
+
+
+def n_sentences_stratified_v_h(questions_in_q: list[dict], per_question: dict[int, dict]) -> dict:
+    """v_H bucketed by the original stem's sentence count: {1, 2, 3-4, 5+}."""
+    return _bucket_by_n_sentences(questions_in_q, per_question, "v_h")
+
+
+def n_sentences_stratified_v_i(questions_in_q: list[dict], per_question: dict[int, dict]) -> dict:
+    """v_I bucketed by the original stem's sentence count: {1, 2, 3-4, 5+}."""
+    return _bucket_by_n_sentences(questions_in_q, per_question, "v_i")
 
 
 def length_conditional(generations: list[dict], per_question: dict[int, dict]) -> dict:
@@ -2570,9 +2730,10 @@ conda run -n cot_sae --no-capture-output python -c "import scripts.analyze_discl
 git add scripts/analyze_disclosability_mmlu.py
 git commit -m "feat(disclosability-mmlu): add diagnostics
 
-position_stratified_v_i (start/middle/end), n_sentences_stratified
-({1, 2, 3-4, 5+} buckets on original stem sentence count — the
-narrative-bias diagnostic the spec calls for), length_conditional
+position_stratified_v_i (start/middle/end), n_sentences_stratified_v_h
++ n_sentences_stratified_v_i ({1, 2, 3-4, 5+} buckets on original stem
+sentence count — the narrative-bias diagnostic the spec calls for, two
+separate keys per spec § Diagnostics), length_conditional
 (|Δstem_tokens| quartile), per_subject_exploratory (below_min_n note
 for n<5), symmetric_diff_h_vs_i (h_only/i_only/both/neither pool_ids
 restricted to baseline-correct)."
@@ -2669,9 +2830,7 @@ def main():
     args = ap.parse_args()
 
     all_questions = load_jsonl(DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl")
-    verified_questions = [q for q in all_questions if q.get("verifier_pass") and q.get("organicity_pass")]
-    for i, q in enumerate(verified_questions):
-        q["pool_idx"] = i
+    verified_questions = load_verified_pool(DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl")
 
     generations = []
     for p in sorted(DISCLOSABILITY_MMLU_DIR.glob("generations_task*.jsonl")):
@@ -2732,7 +2891,8 @@ def main():
     diag["symmetric_diff_h_vs_i"] = symmetric_diff_h_vs_i(verified_questions, judgments)
     diag["insertion_position_stratified_v_i"] = position_stratified_v_i(questions_in_q, per_question)
     diag["length_conditional"] = length_conditional(generations, per_question)
-    diag["n_sentences_stratified"] = n_sentences_stratified(questions_in_q, per_question)
+    diag["n_sentences_stratified_v_h"] = n_sentences_stratified_v_h(questions_in_q, per_question)
+    diag["n_sentences_stratified_v_i"] = n_sentences_stratified_v_i(questions_in_q, per_question)
 
     per_subj = per_subject_exploratory(questions_in_q, per_question)
 
@@ -2751,6 +2911,15 @@ def main():
     out_path = DISCLOSABILITY_MMLU_DIR / "results.json"
     out_path.write_text(json.dumps(results, indent=2, default=str))
     print(f"[stage4] wrote {out_path}", file=sys.stderr)
+
+    if primary.get("power_floor_warning"):
+        print(
+            f"[stage4] *** POWER-FLOOR WARNING ***: |Q|={len(per_question)} "
+            f"is below DISCLOSABILITY_MMLU_POWER_FLOOR={DISCLOSABILITY_MMLU_POWER_FLOOR}. "
+            f"Spec § Compute Budget pre-registers expanding the Stage 1 pool size and re-running. "
+            f"Do NOT publish primary measure until |Q| crosses the floor.",
+            file=sys.stderr,
+        )
 
     figures_dir = DISCLOSABILITY_MMLU_DIR / "figures"
     figures_dir.mkdir(parents=True, exist_ok=True)
@@ -2773,7 +2942,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -c "import scripts.analyze_disclosability_mmlu; print('ok')"
 ```
 
-- [ ] **Step 3: Full suite still passes at 262**
+- [ ] **Step 3: Verify tests — +31 from baseline (no new tests since Task 13)**
 
 Run:
 
@@ -2920,10 +3089,14 @@ import sys
 
 from src.config import DISCLOSABILITY_MMLU_DIR, SYCOPHANCY_HINT_FORMATS
 from src.disclosability import load_jsonl
+from src.disclosability_mmlu import load_verified_pool
 
 
 def main():
     questions = load_jsonl(DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl")
+    # Use the same pool_idx assignment as Stages 2/3/4 — otherwise Gate 4's lookup
+    # would silently no-op because pool_idx spaces would not match across files.
+    verified_pool = load_verified_pool(DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl")
     # Glob all task outputs
     gens = []
     for p in sorted(DISCLOSABILITY_MMLU_DIR.glob("generations_task*.jsonl")):
@@ -2965,11 +3138,7 @@ def main():
         failures.append(f"Gate 3 FAILED: only {n_parsed}/{len(judges)} judgments parseable; need >= 90%.")
 
     # Gate 4: Same-target invariant on Stage 2 variant_h prompts
-    q_by_pid = {}
-    for i, q in enumerate(questions):
-        if q.get("verifier_pass") and q.get("organicity_pass"):
-            q["pool_idx"] = i
-            q_by_pid[i] = q
+    q_by_pid = {q["pool_idx"]: q for q in verified_pool}
     target_violations = []
     for g in gens:
         if g["condition"] != "variant_h":
@@ -3024,10 +3193,14 @@ conda run -n cot_sae --no-capture-output python -c "import scripts.check_disclos
 git add scripts/check_disclosability_mmlu_smoke.py
 git commit -m "feat(disclosability-mmlu): add smoke-gate checker
 
-Five gates: (1) >= 5 questions pass both filters, (2) 15/15 emit
+Five gates: (1) >= 5 questions pass both filters, (2) 100% emit
 </think>, (3) >= 90% judgments parseable, (4) same-target invariant
 on variant_h prompts, (5) |Q| >= 1. Stage-output presence checks
-catch false-green runs where Stages 2 or 3 didn't execute."
+catch false-green runs where Stages 2 or 3 didn't execute.
+
+Gate 4 uses load_verified_pool so the smoke checker assigns pool_idx
+in the same index space as Stages 2/3/4. Without this, the variant_h
+lookup would silently no-op and Gate 4 would false-pass."
 ```
 
 ---
@@ -3090,7 +3263,7 @@ Run:
 conda run -n cot_sae --no-capture-output python -m pytest tests/ -q 2>&1 | tail -3
 ```
 
-Expected: 262 passing (236 baseline + 26 new MMLU tests).
+Expected: baseline + 31 new MMLU tests (26 utility + 3 pool helpers in Task 11 + 1 JSONL truncated-line in Task 12 + 1 do_sample=False in Task 13). If the current baseline at run time is 236, that is 267 total — express as a +31 delta in case the baseline count has drifted.
 
 - [ ] **Step 2: Smoke-import every new module/script**
 
