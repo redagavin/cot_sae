@@ -56,7 +56,7 @@ def _build_prompts(question_record: dict) -> dict:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--batch-size", type=int, default=8)
-    ap.add_argument("--max-new-tokens", type=int, default=8192)
+    ap.add_argument("--max-new-tokens", type=int, default=16384)
     ap.add_argument("--seed-offset", type=int, default=0)
     ap.add_argument("--task-id", type=int, default=0)
     ap.add_argument("--n-tasks", type=int, default=1)

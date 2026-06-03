@@ -35,7 +35,7 @@ STAGE2=$(sbatch --parsable \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage2_%A_%a.out" \
   --error="$LOG_DIR/stage2_%A_%a.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 python scripts/run_disclosability_mmlu_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --max-new-tokens 8192")
+  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 python scripts/run_disclosability_mmlu_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --max-new-tokens 16384")
 echo "[launch] stage 2 jobid: $STAGE2"
 
 # Stage 3: judge (CPU + API)
