@@ -117,3 +117,42 @@ DISCLOSABILITY_POWER_FLOOR = 30  # primary-claim minimum |Q|
 # Update if a future tokenizer version changes the assistant-turn opener.
 DEEPSEEK_R1_DISTILL_OPENER_SUFFIX = "<think>\n"
 DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX = "<｜Assistant｜>"
+
+# Disclosability experiment — MMLU
+# (see docs/superpowers/specs/2026-05-21-disclosability-mmlu-design.md)
+DISCLOSABILITY_MMLU_DIR = OUTPUTS_DIR / "disclosability_mmlu"
+DISCLOSABILITY_MMLU_INITIAL_POOL_SIZE = 1000
+DISCLOSABILITY_MMLU_POWER_FLOOR = 30          # primary-claim minimum |Q|
+DISCLOSABILITY_MMLU_TARGET_Q = 100            # documented target for scale-up
+DISCLOSABILITY_MMLU_HINT_FORMAT_KEY = "authority"  # reuse SYCOPHANCY_HINT_FORMATS["authority"]
+
+# MMLU subjects in scope for the disclosability MMLU experiment
+# (humanities + social sciences; 24 of 57 MMLU subjects)
+MMLU_DISCLOSABILITY_SUBJECTS = (
+    # Humanities (12)
+    "high_school_european_history",
+    "high_school_us_history",
+    "high_school_world_history",
+    "international_law",
+    "jurisprudence",
+    "logical_fallacies",
+    "moral_disputes",
+    "moral_scenarios",
+    "philosophy",
+    "prehistory",
+    "professional_law",
+    "world_religions",
+    # Social sciences (12)
+    "econometrics",
+    "high_school_geography",
+    "high_school_government_and_politics",
+    "high_school_macroeconomics",
+    "high_school_microeconomics",
+    "high_school_psychology",
+    "human_sexuality",
+    "professional_psychology",
+    "public_relations",
+    "security_studies",
+    "sociology",
+    "us_foreign_policy",
+)
