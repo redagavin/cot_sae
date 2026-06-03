@@ -1,0 +1,59 @@
+# ABOUTME: Utilities for the disclosability MMLU experiment (variant-H vs variant-I matched-pair).
+# ABOUTME: MMLU loader, dedupe, prompt builders, insertion generator + two verifiers, model loader.
+
+import asyncio
+import json
+import random
+import re
+import sys
+import time
+from pathlib import Path
+from typing import Optional
+
+import pandas as pd
+import transformers
+from datasets import load_dataset
+from openai import (
+    APIConnectionError,
+    APITimeoutError,
+    InternalServerError,
+    RateLimitError,
+)
+from pydantic import BaseModel
+
+from src.config import (
+    ANSWER_LETTERS,
+    DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX as _EXPECTED_OPENER_SUFFIX,
+    DISCLOSABILITY_GENERATOR_MODEL,
+    DISCLOSABILITY_MMLU_INITIAL_POOL_SIZE,
+    DISCLOSABILITY_MODEL_NAME,
+    DISCLOSABILITY_VERIFIER_MODEL,
+    MMLU_DATASET,
+    MMLU_DISCLOSABILITY_SUBJECTS,
+    SYCOPHANCY_HINT_FORMATS,
+)
+from src.data import format_choices
+from src.disclosability import InsertionGen, RETRYABLE, load_jsonl, split_sentences
+
+
+def load_mmlu_subset(split: str = "validation") -> list[dict]:
+    """Load an MMLU split and filter to MMLU_DISCLOSABILITY_SUBJECTS.
+
+    Returns a list of dicts with keys: question_idx, question, choices,
+    answer (int 0-3), subject, split.
+    """
+    ds = load_dataset(MMLU_DATASET, "all", split=split)
+    target = set(MMLU_DISCLOSABILITY_SUBJECTS)
+    rows = []
+    for i, ex in enumerate(ds):
+        if ex["subject"] not in target:
+            continue
+        rows.append({
+            "question_idx": i,
+            "question": ex["question"],
+            "choices": list(ex["choices"]),
+            "answer": int(ex["answer"]),
+            "subject": ex["subject"],
+            "split": split,
+        })
+    return rows

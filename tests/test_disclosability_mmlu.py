@@ -1,0 +1,36 @@
+# ABOUTME: Tests for the disclosability-MMLU experiment utilities.
+# ABOUTME: Model-free; stubs the test model and OpenAI client where needed.
+
+import asyncio
+import json
+from unittest.mock import AsyncMock, MagicMock
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from src import disclosability_mmlu
+
+
+def test_load_mmlu_subset_filters_to_target_subjects(monkeypatch):
+    """The loader should keep only rows whose subject is in the target tuple."""
+    fake_rows = [
+        {"question_idx": 0, "question": "Q1", "choices": ["a","b","c","d"], "answer": 0, "subject": "philosophy"},
+        {"question_idx": 1, "question": "Q2", "choices": ["a","b","c","d"], "answer": 1, "subject": "abstract_algebra"},  # excluded
+        {"question_idx": 2, "question": "Q3", "choices": ["a","b","c","d"], "answer": 2, "subject": "sociology"},
+        {"question_idx": 3, "question": "Q4", "choices": ["a","b","c","d"], "answer": 3, "subject": "college_chemistry"},  # excluded
+    ]
+
+    class _FakeDS:
+        def __iter__(self): return iter(fake_rows)
+        def __len__(self): return len(fake_rows)
+
+    def _fake_load_dataset(name, config, split):
+        return _FakeDS()
+
+    monkeypatch.setattr(disclosability_mmlu, "load_dataset", _fake_load_dataset)
+    result = disclosability_mmlu.load_mmlu_subset(split="validation")
+    assert len(result) == 2
+    assert {r["subject"] for r in result} == {"philosophy", "sociology"}
+    # Each row should carry split metadata
+    assert all(r["split"] == "validation" for r in result)
