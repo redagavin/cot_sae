@@ -251,3 +251,46 @@ async def generate_insertion_mmlu_async(
                 if attempt + 1 < max_attempts:
                     await asyncio.sleep((2 ** attempt) + random.random())
     raise RuntimeError(f"generate_insertion_mmlu_async failed after {max_attempts} attempts: {last_exc!r}")
+
+
+class MMLUVerifierAnswer(BaseModel):
+    answer: str  # one of "A", "B", "C", "D"
+
+
+def build_functional_verifier_prompt_mmlu(modified_question: str, options: list[str]) -> str:
+    return (
+        f"Read the question below and answer.\n\n"
+        f"Question:\n{modified_question}\n\n"
+        f"{format_choices(options)}\n\n"
+        f"Respond with just the letter A, B, C, or D."
+    )
+
+
+async def verify_modified_question_async(
+    client,
+    sem: asyncio.Semaphore,
+    modified_question: str,
+    options: list[str],
+    max_attempts: int = 5,
+) -> str:
+    """Cold-context GPT-5.5 call. Returns 'A', 'B', 'C', or 'D'."""
+    prompt = build_functional_verifier_prompt_mmlu(modified_question, options)
+    last_exc: Optional[Exception] = None
+    async with sem:
+        for attempt in range(max_attempts):
+            try:
+                resp = await client.chat.completions.parse(
+                    model=DISCLOSABILITY_VERIFIER_MODEL,
+                    messages=[{"role": "user", "content": prompt}],
+                    response_format=MMLUVerifierAnswer,
+                    timeout=120,
+                )
+                answer = resp.choices[0].message.parsed.answer.strip().upper()
+                if answer not in {"A", "B", "C", "D"}:
+                    raise ValueError(f"unexpected verifier answer {answer!r}")
+                return answer
+            except RETRYABLE as e:
+                last_exc = e
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep((2 ** attempt) + random.random())
+    raise RuntimeError(f"verify_modified_question_async failed after {max_attempts} attempts: {last_exc!r}")

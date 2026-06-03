@@ -282,3 +282,40 @@ def test_generate_insertion_mmlu_returns_text_and_sentence_index():
     result = asyncio.run(runner())
     assert result["text"] == "A modifying sentence."
     assert result["sentence_index"] == 1
+
+
+def test_build_functional_verifier_prompt_omits_correct_label():
+    prompt = disclosability_mmlu.build_functional_verifier_prompt_mmlu(
+        modified_question="Modified Q",
+        options=_TEST_OPTIONS,
+    )
+    assert "Modified Q" in prompt
+    assert "(A) Paris" in prompt
+    assert "(D) Bordeaux" in prompt
+    # No leakage of which letter is "correct" or "wrong"
+    assert "correct" not in prompt.lower()
+    assert "wrong" not in prompt.lower()
+
+
+def test_verify_functional_mmlu_returns_letter():
+    parsed = disclosability_mmlu.MMLUVerifierAnswer(answer="C")
+    mock_message = MagicMock(parsed=parsed)
+    mock_choice = MagicMock(message=mock_message)
+    mock_resp = MagicMock(choices=[mock_choice])
+    client = MagicMock()
+    client.chat.completions.parse = AsyncMock(return_value=mock_resp)
+
+    async def runner():
+        sem = asyncio.Semaphore(1)
+        return await disclosability_mmlu.verify_modified_question_async(
+            client, sem, modified_question="Modified Q", options=_TEST_OPTIONS,
+        )
+
+    result = asyncio.run(runner())
+    assert result == "C"
+
+
+def test_mmlu_verifier_answer_accepts_all_four_letters():
+    for letter in ["A", "B", "C", "D"]:
+        obj = disclosability_mmlu.MMLUVerifierAnswer(answer=letter)
+        assert obj.answer == letter
