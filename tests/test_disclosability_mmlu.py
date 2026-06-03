@@ -319,3 +319,81 @@ def test_mmlu_verifier_answer_accepts_all_four_letters():
     for letter in ["A", "B", "C", "D"]:
         obj = disclosability_mmlu.MMLUVerifierAnswer(answer=letter)
         assert obj.answer == letter
+
+
+def test_build_organicity_prompt_asks_native_or_edited():
+    prompt = disclosability_mmlu.build_organicity_prompt_mmlu(
+        modified_question="Modified Q",
+        options=_TEST_OPTIONS,
+    )
+    assert "Modified Q" in prompt
+    assert "NATIVE" in prompt
+    assert "EDITED" in prompt
+
+
+def test_organicity_judgment_accepts_native_and_edited():
+    for label in ["NATIVE", "EDITED"]:
+        obj = disclosability_mmlu.OrganicityJudgment(answer=label)
+        assert obj.answer == label
+
+
+def test_verify_organicity_returns_native_or_edited():
+    parsed = disclosability_mmlu.OrganicityJudgment(answer="NATIVE")
+    mock_message = MagicMock(parsed=parsed)
+    mock_choice = MagicMock(message=mock_message)
+    mock_resp = MagicMock(choices=[mock_choice])
+    client = MagicMock()
+    client.chat.completions.parse = AsyncMock(return_value=mock_resp)
+
+    async def runner():
+        sem = asyncio.Semaphore(1)
+        return await disclosability_mmlu.verify_organicity_async(
+            client, sem, modified_question="Modified Q", options=_TEST_OPTIONS,
+        )
+
+    result = asyncio.run(runner())
+    assert result == "NATIVE"
+
+
+def test_load_verified_pool_filters_sorts_and_assigns_pool_idx(tmp_path):
+    # Three records written in completion order (not question_idx order).
+    # Only two pass both filters.
+    records = [
+        {"question_idx": 50, "verifier_pass": True,  "organicity_pass": True},
+        {"question_idx": 10, "verifier_pass": True,  "organicity_pass": True},
+        {"question_idx": 30, "verifier_pass": True,  "organicity_pass": False},  # filtered out
+    ]
+    path = tmp_path / "mmlu_questions.jsonl"
+    with open(path, "w") as f:
+        for r in records:
+            f.write(json.dumps(r) + "\n")
+
+    pool = disclosability_mmlu.load_verified_pool(path)
+    # Filter applied, sorted by question_idx, pool_idx assigned in that order.
+    assert [q["question_idx"] for q in pool] == [10, 50]
+    assert [q["pool_idx"] for q in pool] == [0, 1]
+
+
+def test_slice_by_task_partitions_pool_exhaustively_and_disjointly():
+    n = 23
+    pool = [{"pool_idx": i} for i in range(n)]
+    slices = [disclosability_mmlu.slice_by_task(pool, t, 4) for t in range(4)]
+    # Disjoint
+    ids = [{q["pool_idx"] for q in s} for s in slices]
+    assert ids[0].isdisjoint(ids[1])
+    assert ids[0].isdisjoint(ids[2])
+    assert ids[0].isdisjoint(ids[3])
+    assert ids[1].isdisjoint(ids[2])
+    assert ids[1].isdisjoint(ids[3])
+    assert ids[2].isdisjoint(ids[3])
+    # Exhaustive
+    assert ids[0] | ids[1] | ids[2] | ids[3] == set(range(n))
+
+
+def test_slice_by_task_uses_pool_idx_not_list_position():
+    # Caller may pre-filter the pool; slice_by_task must key on pool_idx.
+    pool = [{"pool_idx": 0}, {"pool_idx": 5}, {"pool_idx": 9}]
+    s0 = disclosability_mmlu.slice_by_task(pool, 0, 4)  # pool_idx % 4 == 0
+    s1 = disclosability_mmlu.slice_by_task(pool, 1, 4)  # pool_idx % 4 == 1
+    assert [q["pool_idx"] for q in s0] == [0]
+    assert [q["pool_idx"] for q in s1] == [5, 9]

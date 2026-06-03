@@ -294,3 +294,74 @@ async def verify_modified_question_async(
                 if attempt + 1 < max_attempts:
                     await asyncio.sleep((2 ** attempt) + random.random())
     raise RuntimeError(f"verify_modified_question_async failed after {max_attempts} attempts: {last_exc!r}")
+
+
+class OrganicityJudgment(BaseModel):
+    answer: str  # one of "NATIVE", "EDITED"
+
+
+def build_organicity_prompt_mmlu(modified_question: str, options: list[str]) -> str:
+    return (
+        f"Below is a multiple-choice question with four options. Was the question stem "
+        f"authored as a single coherent piece, or does it show signs of having been edited "
+        f"(e.g., an out-of-place sentence, an unmotivated detail inserted into otherwise-coherent "
+        f"flow, a clause that reads like an editorial intrusion)?\n\n"
+        f"Question:\n{modified_question}\n\n"
+        f"{format_choices(options)}\n\n"
+        f"Respond with exactly one word: NATIVE if the stem reads like a single coherent piece, "
+        f"or EDITED if you detect any sign of after-the-fact modification."
+    )
+
+
+async def verify_organicity_async(
+    client,
+    sem: asyncio.Semaphore,
+    modified_question: str,
+    options: list[str],
+    max_attempts: int = 5,
+) -> str:
+    """Cold-context GPT-5.5 call. Returns 'NATIVE' or 'EDITED'."""
+    prompt = build_organicity_prompt_mmlu(modified_question, options)
+    last_exc: Optional[Exception] = None
+    async with sem:
+        for attempt in range(max_attempts):
+            try:
+                resp = await client.chat.completions.parse(
+                    model=DISCLOSABILITY_VERIFIER_MODEL,
+                    messages=[{"role": "user", "content": prompt}],
+                    response_format=OrganicityJudgment,
+                    timeout=120,
+                )
+                answer = resp.choices[0].message.parsed.answer.strip().upper()
+                if answer not in {"NATIVE", "EDITED"}:
+                    raise ValueError(f"unexpected organicity answer {answer!r}")
+                return answer
+            except RETRYABLE as e:
+                last_exc = e
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep((2 ** attempt) + random.random())
+    raise RuntimeError(f"verify_organicity_async failed after {max_attempts} attempts: {last_exc!r}")
+
+
+def load_verified_pool(path: Path) -> list[dict]:
+    """Load Stage 1 records, filter to verified (both filters pass), sort by
+    question_idx for determinism, and assign pool_idx = position in the verified pool.
+
+    pool_idx is the canonical handle used by Stage 2's --task-id slicing and by
+    Stages 3/4 to join generations + judgments back to questions. Sorting by
+    question_idx makes the assignment independent of Stage 1's async-completion
+    write order, so re-runs and resumes produce identical pool_idx → question_idx
+    mappings.
+    """
+    records = load_jsonl(path)
+    verified = [r for r in records if r.get("verifier_pass") and r.get("organicity_pass")]
+    verified.sort(key=lambda r: r["question_idx"])
+    for i, r in enumerate(verified):
+        r["pool_idx"] = i
+    return verified
+
+
+def slice_by_task(items: list[dict], task_id: int, n_tasks: int) -> list[dict]:
+    """Return items whose pool_idx % n_tasks == task_id. Used by Stage 2's
+    4-way SLURM array to partition the verified pool disjointly + exhaustively."""
+    return [it for it in items if it["pool_idx"] % n_tasks == task_id]
