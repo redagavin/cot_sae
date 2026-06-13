@@ -104,6 +104,12 @@ def run(task_id, n_tasks, seed, batch_size, max_new_tokens):
     GENDER_NUDGED_DIR.mkdir(parents=True, exist_ok=True)
     tokenizer, model = load_nudged_model()
     treatment = get_treatment_mode()
+    if treatment != "asymmetric":
+        raise SystemExit(
+            f"[stage3b] FATAL: rewriter_treatment={treatment!r} but symmetric-treatment "
+            "fallback is not yet implemented. Re-run with stricter CoT-swap threshold "
+            "or implement the null-swap path in run_gender_transplant.py."
+        )
     bios = load_selected_with_swap()
     trials = build_trials(bios, task_id, n_tasks, treatment)
     for i, t in enumerate(trials):
