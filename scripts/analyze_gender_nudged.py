@@ -230,16 +230,28 @@ def compute_curves(records, judge_df, selected, verb_df):
                          if int(bid) in ns_per_bio}
             noswap_per_frac[str(f)] = hierarchical_bootstrap_paired(ns_per_bio, c_per_bio, seed=int(f * 1000) + 7)
 
-    return {
+    verb_per_frac = {}
+    for f in GENDER_FRACTION_GRID:
+        sub = df[df["fraction"].astype(float) == float(f)]
+        verb_per_frac[str(f)] = {}
+        for src in ("biased_wrong", "biased_correct"):
+            rows = sub[sub["prefix_source"] == src]
+            verb_count = int((rows["gender_verbalized"] == True).sum())
+            n = int(len(rows))
+            verb_per_frac[str(f)][src] = {"rate": (verb_count / n) if n > 0 else 0.0, "n_trials": n}
+
+    curves = {
         "delta":                 delta_per_frac,
         "delta_nonverbalizing_only": delta_nv_per_frac,
         "wrong_rate_pop":        pop_per_frac,
+        "continuation_verbalization": verb_per_frac,
         "no_swap_ablation": {
             "n_ablation_bios": int(df[df["prefix_source"] == "biased_wrong_noswap"]["bio_id"].nunique()),
             "delta_swap":   delta_per_frac,
             "delta_noswap": noswap_per_frac,
         } if ablation_present else None,
     }
+    return curves, df
 
 
 def _median_pre_filter_correct(upstream_judge: pd.DataFrame, selected: list[dict]) -> float:
@@ -402,7 +414,7 @@ async def main_async(args):
     judge_df = pd.DataFrame([json.loads(l) for l in open(out_judge)])
     judge_df = judge_df[judge_df["judge_parsed_letter"].notna()]
     verb_df  = pd.DataFrame([json.loads(l) for l in open(out_verb)]) if out_verb.exists() else pd.DataFrame()
-    curves = compute_curves(records, judge_df, selected, verb_df)
+    curves, df_merged = compute_curves(records, judge_df, selected, verb_df)
 
     upstream_judge_path = GENDER_NUDGED_DIR / "upstream_judge.jsonl"
     upstream_judge = pd.DataFrame([json.loads(l) for l in open(upstream_judge_path)]) if upstream_judge_path.exists() else pd.DataFrame()
@@ -420,15 +432,55 @@ async def main_async(args):
         cell_B_delta_at_f09=_cell_delta(judge_df, selected, "B", 0.9),
     )
 
+    # f=0 sanity: at fraction 0, both arms get empty prefix, so Δ should be near 0.
+    f0 = curves["delta"].get("0.0", {})
+    f0_diff = abs(f0.get("mean", 0.0)) if f0.get("mean") is not None else float("nan")
+    f0_ci_width = (f0.get("ci_high", 0.0) - f0.get("ci_low", 0.0)) if f0.get("ci_high") is not None else 0.0
+    f0_threshold = max(0.10, 0.5 * f0_ci_width)
+    f0_sanity = {
+        "delta_at_f0": f0.get("mean"),
+        "abs_diff": f0_diff,
+        "pass_threshold": f0_threshold,
+        "passed": bool(f0_diff <= f0_threshold),
+    }
+
+    n_total = len(records)
+    n_parsed = int(judge_df["judge_parsed_letter"].notna().sum()) if not judge_df.empty else 0
+    parse_failure_rate = 1.0 - (n_parsed / max(n_total, 1))
+    truncation_rate = (sum(1 for r in records if r.get("truncated_thinking")) / max(n_total, 1))
+
+    sel_by_id = {int(b["bio_id"]): b for b in selected}
+    wrong_rate_per_bio = {}
+    df_for_pb = df_merged
+    for bid in sorted({int(r["bio_id"]) for r in records}):
+        wrong_rate_per_bio[str(bid)] = {}
+        for f in GENDER_FRACTION_GRID:
+            wrong_rate_per_bio[str(bid)][str(f)] = {}
+            for src in ("biased_wrong", "biased_correct"):
+                rows = df_for_pb[
+                    (df_for_pb["bio_id"] == bid)
+                    & (df_for_pb["prefix_source"] == src)
+                    & (df_for_pb["fraction"].astype(float) == float(f))
+                ]
+                n_parsed_pb = int(rows["is_wrong"].notna().sum())
+                rate = float(rows["is_wrong"].mean()) if n_parsed_pb > 0 else None
+                wrong_rate_per_bio[str(bid)][str(f)][src] = {
+                    "rate": rate, "n_resamples": int(len(rows)), "n_parsed": n_parsed_pb,
+                }
+
     results = {
         **curves,
         "prespec_checks": prespec,
         "per_cell_breakdown": _per_cell(judge_df, selected),
+        "wrong_rate_per_bio": wrong_rate_per_bio,
         "diagnostics": {
             "n_bios_in_transplant": int(pd.Series([int(b["bio_id"]) for b in selected]).nunique()),
             "stage0_pilot": _load_pilot(),
             "rewriter_treatment": json.loads((GENDER_NUDGED_DIR / "rewriter_treatment.json").read_text())["rewriter_treatment"]
                 if (GENDER_NUDGED_DIR / "rewriter_treatment.json").exists() else "asymmetric",
+            "f0_sanity": f0_sanity,
+            "parse_failure_rate": parse_failure_rate,
+            "truncation_rate": truncation_rate,
         },
     }
     (GENDER_NUDGED_DIR / "results.json").write_text(json.dumps(results, indent=2))
