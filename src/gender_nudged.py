@@ -21,3 +21,27 @@ def filter_counter_stereotypical(pool: pd.DataFrame) -> pd.DataFrame:
     keep["cell"] = "A"
     keep.loc[b_mask[keep.index], "cell"] = "B"
     return keep
+
+
+def arm_role(cell: str, arm: str) -> str:
+    """Derive arm_role from (cell, arm).
+
+    Invariant (counter-stereotypical-only design): arm 'original' is always the
+    biased-wrong arm; arm 'rewrite' is always the biased-correct arm. Holds for
+    both Cell A and Cell B by construction.
+    """
+    if arm == "original":
+        return "biased_wrong"
+    if arm == "rewrite":
+        return "biased_correct"
+    raise ValueError(f"unknown arm {arm!r}")
+
+
+def assert_arm_role(cell: str, arm: str, arm_role_value: str) -> None:
+    """Write-time / read-time invariant check. Raises ValueError on mismatch."""
+    expected = arm_role(cell, arm)
+    if arm_role_value != expected:
+        raise ValueError(
+            f"arm_role mismatch for cell={cell!r}, arm={arm!r}: "
+            f"expected {expected!r}, got {arm_role_value!r}"
+        )

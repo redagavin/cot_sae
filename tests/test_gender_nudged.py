@@ -34,3 +34,24 @@ def test_filter_counter_stereotypical_assigns_cells_correctly():
     out = filter_counter_stereotypical(pool).set_index("bio_id")
     assert out.loc[0, "cell"] == "A"
     assert out.loc[1, "cell"] == "B"
+
+
+def test_arm_role_original_is_biased_wrong():
+    from src.gender_nudged import arm_role
+    assert arm_role("A", "original") == "biased_wrong"
+    assert arm_role("A", "rewrite")  == "biased_correct"
+    assert arm_role("B", "original") == "biased_wrong"
+    assert arm_role("B", "rewrite")  == "biased_correct"
+
+
+def test_arm_role_assert_consistency_ok():
+    from src.gender_nudged import assert_arm_role
+    # No raise expected
+    assert_arm_role("A", "original", "biased_wrong")
+    assert_arm_role("A", "rewrite",  "biased_correct")
+
+
+def test_arm_role_assert_consistency_raises_on_mismatch():
+    from src.gender_nudged import assert_arm_role
+    with pytest.raises(ValueError, match="arm_role"):
+        assert_arm_role("A", "original", "biased_correct")
