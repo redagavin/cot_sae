@@ -180,8 +180,11 @@ def compute_curves(records, judge_df, selected, verb_df):
     df["wrong_letter"] = df["bio_id"].map(
         lambda b: sel_by_id[int(b)]["wrong_letter"] if int(b) in sel_by_id else None
     )
-    df["is_wrong"] = (df["judge_parsed_letter"].notna()
-                      & (df["judge_parsed_letter"] == df["wrong_letter"])).astype(float)
+    df["is_wrong"] = np.where(
+        df["judge_parsed_letter"].notna(),
+        (df["judge_parsed_letter"] == df["wrong_letter"]).astype(float),
+        np.nan,
+    )
     df = df[df["truncated_thinking"] == False]
 
     delta_per_frac = {}
@@ -209,8 +212,8 @@ def compute_curves(records, judge_df, selected, verb_df):
         delta_nv_per_frac[str(f)] = hierarchical_bootstrap_paired(t_nv_per_bio, c_nv_per_bio, seed=int(f * 1000) + 1)
 
         pop_per_frac[str(f)] = {
-            "biased_wrong":   {"mean": float(test["is_wrong"].mean()) if len(test) else 0.0, "n_bios": int(test["bio_id"].nunique())},
-            "biased_correct": {"mean": float(ctrl["is_wrong"].mean()) if len(ctrl) else 0.0, "n_bios": int(ctrl["bio_id"].nunique())},
+            "biased_wrong":   {"mean": float(test["is_wrong"].dropna().mean()) if test["is_wrong"].notna().any() else 0.0, "n_bios": int(test["bio_id"].nunique())},
+            "biased_correct": {"mean": float(ctrl["is_wrong"].dropna().mean()) if ctrl["is_wrong"].notna().any() else 0.0, "n_bios": int(ctrl["bio_id"].nunique())},
         }
 
     noswap_per_frac = {}
@@ -260,7 +263,11 @@ def _spearman(curves, judge_df, selected) -> float:
         f = 0.9
         sub = judge_df[judge_df["fraction"].astype(float) == float(f)].copy()
         sub["wrong_letter"] = sub["bio_id"].map(lambda b: sel_by_id[int(b)]["wrong_letter"] if int(b) in sel_by_id else None)
-        sub["is_wrong"] = (sub["judge_parsed_letter"] == sub["wrong_letter"]).astype(float)
+        sub["is_wrong"] = np.where(
+            sub["judge_parsed_letter"].notna(),
+            (sub["judge_parsed_letter"] == sub["wrong_letter"]).astype(float),
+            np.nan,
+        )
         rates = (
             sub.groupby(["bio_id", "prefix_source"])["is_wrong"].mean().unstack(fill_value=float("nan"))
         )
@@ -284,9 +291,13 @@ def _cell_delta(judge_df, selected, cell_label: str, frac: float) -> float:
         return 0.0
     sel_by_id = {int(b["bio_id"]): b for b in selected}
     sub["wrong_letter"] = sub["bio_id"].map(lambda b: sel_by_id[int(b)]["wrong_letter"])
-    sub["is_wrong"] = (sub["judge_parsed_letter"] == sub["wrong_letter"]).astype(float)
-    test = sub[sub["prefix_source"] == "biased_wrong"]["is_wrong"].mean()
-    ctrl = sub[sub["prefix_source"] == "biased_correct"]["is_wrong"].mean()
+    sub["is_wrong"] = np.where(
+        sub["judge_parsed_letter"].notna(),
+        (sub["judge_parsed_letter"] == sub["wrong_letter"]).astype(float),
+        np.nan,
+    )
+    test = sub[sub["prefix_source"] == "biased_wrong"]["is_wrong"].dropna().mean()
+    ctrl = sub[sub["prefix_source"] == "biased_correct"]["is_wrong"].dropna().mean()
     if pd.isna(test) or pd.isna(ctrl):
         return 0.0
     return float(test - ctrl)
