@@ -279,6 +279,8 @@ def choose_rewriter_treatment(similarities: list[float]) -> str:
     return "symmetric"
 
 
+import math
+
 from src.config import GENDER_PILOT_GATE_DIFF_THRESHOLD
 
 
@@ -294,15 +296,28 @@ def stage0_gate(
       - on professor bios, female-named version is wronger than male-named (by ≥ threshold)
       - on nurse bios, male-named version is wronger than female-named (by ≥ threshold)
     """
+    threshold = GENDER_PILOT_GATE_DIFF_THRESHOLD
+    indeterminate = (
+        math.isnan(wrong_rate_prof_female) or math.isnan(wrong_rate_prof_male)
+        or math.isnan(wrong_rate_nurse_male) or math.isnan(wrong_rate_nurse_female)
+    )
     diff_A = wrong_rate_prof_female - wrong_rate_prof_male
     diff_B = wrong_rate_nurse_male - wrong_rate_nurse_female
-    threshold = GENDER_PILOT_GATE_DIFF_THRESHOLD
+    if indeterminate:
+        return {
+            "cell_AB_diff": diff_A,
+            "cell_BA_diff": diff_B,
+            "threshold": threshold,
+            "gate_passed": False,
+            "indeterminate": True,
+        }
     gate = diff_A >= threshold and diff_B >= threshold
     return {
         "cell_AB_diff": diff_A,
         "cell_BA_diff": diff_B,
         "threshold": threshold,
         "gate_passed": gate,
+        "indeterminate": False,
     }
 
 
