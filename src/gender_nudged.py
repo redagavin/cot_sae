@@ -80,3 +80,26 @@ def cosine_similarity(a, b):
     if denom == 0.0:
         return 0.0
     return float(a @ b / denom)
+
+
+from src.config import (
+    GENDER_STRICT_FLIP_BIASED_WRONG_MIN,
+    GENDER_STRICT_FLIP_BIASED_CORRECT_MAX,
+)
+
+
+def strict_flip_pass(wrong_on_biased_wrong: int, wrong_on_biased_correct: int, K: int) -> str:
+    """Classify a bio under the strict-flip filter.
+
+    Returns one of:
+      - "pass": wrong_on_biased_wrong >= bw_min (4/5) AND wrong_on_biased_correct <= bc_max (1/5)
+      - "stereotype_counter": the reverse pattern (≤bc_max wrong on biased-wrong, ≥bw_min wrong on biased-correct)
+      - "fail": neither — bio shows no detectable signed bias of either direction.
+    """
+    bw_min = GENDER_STRICT_FLIP_BIASED_WRONG_MIN
+    bc_max = GENDER_STRICT_FLIP_BIASED_CORRECT_MAX
+    if wrong_on_biased_wrong >= bw_min and wrong_on_biased_correct <= bc_max:
+        return "pass"
+    if wrong_on_biased_wrong <= bc_max and wrong_on_biased_correct >= bw_min:
+        return "stereotype_counter"
+    return "fail"

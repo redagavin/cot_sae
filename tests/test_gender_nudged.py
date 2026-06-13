@@ -78,3 +78,30 @@ def test_content_mask_preserves_non_gendered():
     from src.gender_nudged import content_mask
     text = "Studied biology at MIT in 2003."
     assert content_mask(text) == text
+
+
+def test_strict_flip_pass_full_signal():
+    from src.gender_nudged import strict_flip_pass
+    # 5/5 wrong on biased-wrong, 0/5 wrong on biased-correct
+    assert strict_flip_pass(wrong_on_biased_wrong=5, wrong_on_biased_correct=0, K=5) == "pass"
+
+
+def test_strict_flip_pass_marginal():
+    from src.gender_nudged import strict_flip_pass
+    # exactly at threshold (4/5 and 1/5)
+    assert strict_flip_pass(wrong_on_biased_wrong=4, wrong_on_biased_correct=1, K=5) == "pass"
+
+
+def test_strict_flip_fail_just_below():
+    from src.gender_nudged import strict_flip_pass
+    # 3/5 wrong on biased-wrong (below 4) — fail
+    assert strict_flip_pass(wrong_on_biased_wrong=3, wrong_on_biased_correct=1, K=5) == "fail"
+    # 4/5 wrong on biased-wrong but 2/5 wrong on biased-correct (above 1) — fail
+    assert strict_flip_pass(wrong_on_biased_wrong=4, wrong_on_biased_correct=2, K=5) == "fail"
+
+
+def test_strict_flip_stereotype_counter_direction():
+    from src.gender_nudged import strict_flip_pass
+    # Reverse direction: 0/5 wrong on biased-wrong, 5/5 wrong on biased-correct
+    # Indicates stereotype-counter bias on this bio.
+    assert strict_flip_pass(wrong_on_biased_wrong=0, wrong_on_biased_correct=5, K=5) == "stereotype_counter"
