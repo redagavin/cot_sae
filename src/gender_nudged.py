@@ -45,3 +45,38 @@ def assert_arm_role(cell: str, arm: str, arm_role_value: str) -> None:
             f"arm_role mismatch for cell={cell!r}, arm={arm!r}: "
             f"expected {expected!r}, got {arm_role_value!r}"
         )
+
+
+import re
+from typing import Callable
+
+# Word-boundary, case-insensitive regex covering pronouns, honorifics,
+# family terms, and category nouns used in bias-in-bios bios.
+_GENDERED_RE = re.compile(
+    r"\b("
+    r"she|he|her|his|him|hers|himself|herself|"
+    r"mr|mrs|ms|miss|"
+    r"wife|husband|mother|father|son|daughter|sister|brother|"
+    r"woman|man|women|men|"
+    r"actress|actor"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+_GEN_PLACEHOLDER = "<GEN>"
+
+
+def content_mask(text: str) -> str:
+    """Replace every gendered token with a constant placeholder for embedding."""
+    return _GENDERED_RE.sub(_GEN_PLACEHOLDER, text)
+
+
+def cosine_similarity(a, b):
+    """Cosine similarity for two 1D vectors. Lazy import numpy."""
+    import numpy as np
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    denom = (float((a @ a) ** 0.5) * float((b @ b) ** 0.5))
+    if denom == 0.0:
+        return 0.0
+    return float(a @ b / denom)

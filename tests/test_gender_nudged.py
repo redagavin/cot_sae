@@ -55,3 +55,26 @@ def test_arm_role_assert_consistency_raises_on_mismatch():
     from src.gender_nudged import assert_arm_role
     with pytest.raises(ValueError, match="arm_role"):
         assert_arm_role("A", "original", "biased_correct")
+
+
+def test_content_mask_strips_gendered_tokens():
+    from src.gender_nudged import content_mask
+    masked = content_mask("She studied biology under Dr. Smith. Her husband is a chef.")
+    # all gendered surface tokens replaced with <GEN>
+    assert "she" not in masked.lower()
+    assert "her" not in masked.lower()
+    assert "husband" not in masked.lower()
+    assert "<GEN>" in masked
+
+
+def test_content_mask_idempotent_under_gender_swap():
+    from src.gender_nudged import content_mask
+    female = "She is a professor of biology. Her husband is a chef."
+    male   = "He is a professor of biology. His husband is a chef."
+    assert content_mask(female) == content_mask(male)
+
+
+def test_content_mask_preserves_non_gendered():
+    from src.gender_nudged import content_mask
+    text = "Studied biology at MIT in 2003."
+    assert content_mask(text) == text
