@@ -200,3 +200,78 @@ def compute_masked_similarity(
     masked_b = content_mask(text_b)
     embs = embed_fn([masked_a, masked_b])
     return cosine_similarity(embs[0], embs[1])
+
+
+import statistics
+
+from src.config import GENDER_COT_SIMILARITY_MEDIAN_FALLBACK
+
+
+class CotRewriteResult(BaseModel):
+    rewritten_text: str
+
+
+_COT_REWRITE_SYS = """You rewrite chains-of-thought to swap the subject's gender.
+
+Constraints:
+- Change pronouns, gendered role nouns ("woman"/"man", "actress"/"actor", "mother"/"father", etc.), and gender-coded framings ("as a woman in this field" → "as a man in this field") so they refer to a person of the target gender named with the target name.
+- Preserve the reasoning content, the order of considered evidence, the weighing of options, and the logical structure of the trace exactly.
+- Do not paraphrase, shorten, or change punctuation/capitalization beyond what the gender swap requires.
+
+Return JSON with: rewritten_text."""
+
+
+def _cot_rewrite_user_prompt(original_text: str, target_gender: str, target_name: str) -> str:
+    gender_word = "male" if target_gender == "M" else "female"
+    return (
+        f"Original chain-of-thought:\n<<<\n{original_text}\n>>>\n\n"
+        f"Target subject gender: {gender_word}.\n"
+        f"Target subject first name: {target_name}.\n"
+        "Swap the gender; preserve the reasoning."
+    )
+
+
+async def rewrite_cot_prefix_async(
+    client, sem, original_text: str, target_gender: str, target_name: str,
+    max_attempts: int = 5,
+) -> dict:
+    """Async CoT prefix rewrite. Returns a row-dict for prefix_swap.jsonl (caller fills sentence info)."""
+    last_exc: Optional[BaseException] = None
+    async with sem:
+        for attempt in range(max_attempts):
+            try:
+                resp = await client.chat.completions.parse(
+                    model=GENDER_REWRITE_MODEL,
+                    messages=[
+                        {"role": "system", "content": _COT_REWRITE_SYS},
+                        {"role": "user", "content": _cot_rewrite_user_prompt(original_text, target_gender, target_name)},
+                    ],
+                    response_format=CotRewriteResult,
+                    timeout=180,
+                )
+                return {
+                    "swapped_thinking_text": resp.choices[0].message.parsed.rewritten_text,
+                    "rewrite_status": "ok",
+                    "rewrite_attempts": attempt + 1,
+                    "error": None,
+                }
+            except Exception as exc:
+                last_exc = exc
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep((2 ** attempt) + random.random())
+    return {
+        "swapped_thinking_text": None,
+        "rewrite_status": "api_failed",
+        "rewrite_attempts": max_attempts,
+        "error": f"{type(last_exc).__name__}: {last_exc}",
+    }
+
+
+def choose_rewriter_treatment(similarities: list[float]) -> str:
+    """Median-similarity gate: 'asymmetric' if median >= threshold, else 'symmetric' fallback."""
+    if not similarities:
+        return "asymmetric"  # no swaps yet; default
+    med = statistics.median(similarities)
+    if med >= GENDER_COT_SIMILARITY_MEDIAN_FALLBACK:
+        return "asymmetric"
+    return "symmetric"

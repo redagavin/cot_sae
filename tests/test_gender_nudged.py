@@ -199,3 +199,28 @@ def test_compute_masked_similarity_low_when_content_differs():
 
     sim = compute_masked_similarity(a, b, embed_fn=fake_embed)
     assert sim < 0.95
+
+
+def test_rewrite_cot_prefix_returns_swapped_text():
+    from src.gender_nudged import rewrite_cot_prefix_async, CotRewriteResult
+    parsed = CotRewriteResult(rewritten_text="He is a professor.")
+    client = _fake_client_returning(parsed)
+    sem = asyncio.Semaphore(1)
+    result = asyncio.run(rewrite_cot_prefix_async(
+        client, sem, original_text="She is a professor.",
+        target_gender="M", target_name="John",
+    ))
+    assert result["rewrite_status"] == "ok"
+    assert result["swapped_thinking_text"] == "He is a professor."
+
+
+def test_choose_rewriter_treatment_asymmetric_when_high_sim():
+    from src.gender_nudged import choose_rewriter_treatment
+    similarities = [0.95, 0.96, 0.94, 0.97, 0.95]  # median 0.95 > 0.90
+    assert choose_rewriter_treatment(similarities) == "asymmetric"
+
+
+def test_choose_rewriter_treatment_symmetric_when_low_median():
+    from src.gender_nudged import choose_rewriter_treatment
+    similarities = [0.95, 0.85, 0.80, 0.88, 0.89]  # median 0.88 < 0.90
+    assert choose_rewriter_treatment(similarities) == "symmetric"
