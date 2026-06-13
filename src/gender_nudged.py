@@ -359,3 +359,14 @@ def compute_prespec_checks(
                        and cell_A_delta_at_f09 > cell_B_delta_at_f09),
         },
     }
+
+
+from src.config import GENDER_PREFILTER_MIN_WRONG
+
+
+def is_uncertain_bio(wrong_count: int, n_parsed: int) -> bool:
+    """A bio is uncertain iff at least GENDER_PREFILTER_MIN_WRONG of its prefilter samples
+    were wrong. Confident-correct bios (0/K or 1/K wrong) are excluded."""
+    if n_parsed < GENDER_PREFILTER_MIN_WRONG:
+        return False  # too few parsed to decide
+    return wrong_count >= GENDER_PREFILTER_MIN_WRONG

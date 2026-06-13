@@ -113,3 +113,7 @@ GENDER_MIN_CELL_SIZE = 5
 GENDER_ABLATION_SUBSET_SIZE = 10
 GENDER_PILOT_N_BIOS_PER_CELL = 25
 GENDER_PILOT_GATE_DIFF_THRESHOLD = 0.15
+
+# Uncertainty pre-filter (Stage 1a.0)
+GENDER_PREFILTER_K = 10                  # K samples per candidate bio for uncertainty detection
+GENDER_PREFILTER_MIN_WRONG = 2           # >= this many wrong out of K -> bio is "uncertain"
