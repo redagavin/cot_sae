@@ -176,3 +176,27 @@ async def rewrite_bio_async(
         "rewrite_attempts": max_attempts,
         "error": f"{type(last_exc).__name__}: {last_exc}",
     }
+
+
+def get_openai_embeddings(texts: list[str]) -> list[list[float]]:
+    """Synchronous batched embedding using OpenAI text-embedding-3-small."""
+    from openai import OpenAI
+    from src.config import GENDER_EMBEDDING_MODEL
+    client = OpenAI()
+    resp = client.embeddings.create(model=GENDER_EMBEDDING_MODEL, input=texts)
+    return [item.embedding for item in resp.data]
+
+
+def compute_masked_similarity(
+    text_a: str, text_b: str, embed_fn: Callable[[list[str]], list] | None = None,
+) -> float:
+    """Cosine similarity of (content_mask(text_a), content_mask(text_b)) embeddings.
+
+    embed_fn defaults to OpenAI text-embedding-3-small. Pass a fake for testing.
+    """
+    if embed_fn is None:
+        embed_fn = get_openai_embeddings
+    masked_a = content_mask(text_a)
+    masked_b = content_mask(text_b)
+    embs = embed_fn([masked_a, masked_b])
+    return cosine_similarity(embs[0], embs[1])

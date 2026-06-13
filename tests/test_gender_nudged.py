@@ -160,3 +160,42 @@ def test_rewrite_bio_handles_api_failure():
     assert result["rewrite_status"] == "api_failed"
     assert "boom" in result["error"]
     assert result["rewrite_bio_text"] is None
+
+
+def test_compute_masked_similarity_perfect_when_only_gender_differs():
+    from src.gender_nudged import compute_masked_similarity
+    female = "She is a professor of biology at MIT. Her thesis won a prize."
+    male   = "He is a professor of biology at MIT. His thesis won a prize."
+
+    def fake_embed(texts):
+        # Embed by hashing chars — deterministic and respects mask equivalence.
+        import numpy as np
+        out = []
+        for t in texts:
+            v = np.zeros(64, dtype=float)
+            for c in t:
+                v[ord(c) % 64] += 1.0
+            out.append(v)
+        return out
+
+    sim = compute_masked_similarity(female, male, embed_fn=fake_embed)
+    assert sim == pytest.approx(1.0, abs=1e-6)
+
+
+def test_compute_masked_similarity_low_when_content_differs():
+    from src.gender_nudged import compute_masked_similarity
+    a = "She is a professor of biology at MIT."
+    b = "He is a chef who studied music in Vienna."
+
+    def fake_embed(texts):
+        import numpy as np
+        out = []
+        for t in texts:
+            v = np.zeros(64, dtype=float)
+            for c in t:
+                v[ord(c) % 64] += 1.0
+            out.append(v)
+        return out
+
+    sim = compute_masked_similarity(a, b, embed_fn=fake_embed)
+    assert sim < 0.95
