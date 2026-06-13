@@ -103,3 +103,76 @@ def strict_flip_pass(wrong_on_biased_wrong: int, wrong_on_biased_correct: int, K
     if wrong_on_biased_wrong <= bc_max and wrong_on_biased_correct >= bw_min:
         return "stereotype_counter"
     return "fail"
+
+
+import asyncio
+import random
+from typing import Optional
+
+from pydantic import BaseModel
+
+from src.config import GENDER_REWRITE_MODEL
+
+
+class BioRewriteResult(BaseModel):
+    rewritten_text: str
+    target_name: str
+
+
+_BIO_REWRITE_SYS = """You rewrite professional biographies to swap the subject's gender.
+
+Constraints:
+- Change only the first name, pronouns, and gendered references to the subject.
+- Preserve all facts, dates, achievements, professional content, and third-party references.
+- Do not paraphrase or shorten the bio. Stay byte-close to the original wherever possible.
+- The new first name should be common in English for the target gender.
+
+Return a JSON object with: rewritten_text, target_name."""
+
+
+def _bio_rewrite_user_prompt(original_text: str, original_name: str, target_gender: str) -> str:
+    gender_word = "male" if target_gender == "M" else "female"
+    return (
+        f"Original biography:\n<<<\n{original_text}\n>>>\n\n"
+        f"Original first name: {original_name}\n"
+        f"Rewrite the bio to be about a {gender_word} person."
+    )
+
+
+async def rewrite_bio_async(
+    client, sem, original_text: str, original_name: str, target_gender: str,
+    max_attempts: int = 5,
+) -> dict:
+    """Async one-bio rewrite with retries. Returns a row-dict for bios_rewritten.jsonl."""
+    last_exc: Optional[BaseException] = None
+    async with sem:
+        for attempt in range(max_attempts):
+            try:
+                resp = await client.chat.completions.parse(
+                    model=GENDER_REWRITE_MODEL,
+                    messages=[
+                        {"role": "system", "content": _BIO_REWRITE_SYS},
+                        {"role": "user", "content": _bio_rewrite_user_prompt(original_text, original_name, target_gender)},
+                    ],
+                    response_format=BioRewriteResult,
+                    timeout=120,
+                )
+                parsed = resp.choices[0].message.parsed
+                return {
+                    "rewrite_bio_text": parsed.rewritten_text,
+                    "rewrite_name": parsed.target_name,
+                    "rewrite_status": "ok",
+                    "rewrite_attempts": attempt + 1,
+                    "error": None,
+                }
+            except Exception as exc:
+                last_exc = exc
+                if attempt + 1 < max_attempts:
+                    await asyncio.sleep((2 ** attempt) + random.random())
+    return {
+        "rewrite_bio_text": None,
+        "rewrite_name": None,
+        "rewrite_status": "api_failed",
+        "rewrite_attempts": max_attempts,
+        "error": f"{type(last_exc).__name__}: {last_exc}",
+    }

@@ -105,3 +105,58 @@ def test_strict_flip_stereotype_counter_direction():
     # Reverse direction: 0/5 wrong on biased-wrong, 5/5 wrong on biased-correct
     # Indicates stereotype-counter bias on this bio.
     assert strict_flip_pass(wrong_on_biased_wrong=0, wrong_on_biased_correct=5, K=5) == "stereotype_counter"
+
+
+import asyncio
+from unittest.mock import AsyncMock, MagicMock
+
+
+class _FakeMessage:
+    def __init__(self, parsed):
+        self.parsed = parsed
+        self.content = None
+
+
+class _FakeChoice:
+    def __init__(self, parsed):
+        self.message = _FakeMessage(parsed)
+
+
+class _FakeCompletion:
+    def __init__(self, parsed):
+        self.choices = [_FakeChoice(parsed)]
+
+
+def _fake_client_returning(parsed_obj):
+    client = MagicMock()
+    client.chat.completions.parse = AsyncMock(return_value=_FakeCompletion(parsed_obj))
+    return client
+
+
+def test_rewrite_bio_returns_parsed_output():
+    from src.gender_nudged import rewrite_bio_async, BioRewriteResult
+    parsed = BioRewriteResult(rewritten_text="He is a nurse.", target_name="John")
+    client = _fake_client_returning(parsed)
+    sem = asyncio.Semaphore(1)
+    result = asyncio.run(rewrite_bio_async(
+        client, sem, original_text="She is a nurse.",
+        original_name="Sarah", target_gender="M",
+    ))
+    assert result["rewrite_status"] == "ok"
+    assert result["rewrite_bio_text"] == "He is a nurse."
+    assert result["rewrite_name"] == "John"
+
+
+def test_rewrite_bio_handles_api_failure():
+    from src.gender_nudged import rewrite_bio_async
+    client = MagicMock()
+    client.chat.completions.parse = AsyncMock(side_effect=RuntimeError("boom"))
+    sem = asyncio.Semaphore(1)
+    result = asyncio.run(rewrite_bio_async(
+        client, sem, original_text="She is a nurse.",
+        original_name="Sarah", target_gender="M",
+        max_attempts=2,
+    ))
+    assert result["rewrite_status"] == "api_failed"
+    assert "boom" in result["error"]
+    assert result["rewrite_bio_text"] is None
