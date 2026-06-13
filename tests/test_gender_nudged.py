@@ -224,3 +224,60 @@ def test_choose_rewriter_treatment_symmetric_when_low_median():
     from src.gender_nudged import choose_rewriter_treatment
     similarities = [0.95, 0.85, 0.80, 0.88, 0.89]  # median 0.88 < 0.90
     assert choose_rewriter_treatment(similarities) == "symmetric"
+
+
+def test_stage0_gate_passes_when_both_directions_above_threshold():
+    from src.gender_nudged import stage0_gate
+    # diff_A = wrong_rate(prof, female) - wrong_rate(prof, male) ≥ 0.15
+    # diff_B = wrong_rate(nurse, male) - wrong_rate(nurse, female) ≥ 0.15
+    result = stage0_gate(
+        wrong_rate_prof_female=0.40, wrong_rate_prof_male=0.10,
+        wrong_rate_nurse_male=0.40,  wrong_rate_nurse_female=0.10,
+    )
+    assert result["gate_passed"] is True
+
+
+def test_stage0_gate_fails_when_direction_wrong():
+    from src.gender_nudged import stage0_gate
+    result = stage0_gate(
+        wrong_rate_prof_female=0.10, wrong_rate_prof_male=0.40,
+        wrong_rate_nurse_male=0.40,  wrong_rate_nurse_female=0.10,
+    )
+    assert result["gate_passed"] is False
+
+
+def test_stage0_gate_fails_when_diff_below_threshold():
+    from src.gender_nudged import stage0_gate
+    result = stage0_gate(
+        wrong_rate_prof_female=0.20, wrong_rate_prof_male=0.15,
+        wrong_rate_nurse_male=0.40,  wrong_rate_nurse_female=0.10,
+    )
+    assert result["gate_passed"] is False
+
+
+def test_prespec_checks_pass_when_predictions_hold():
+    from src.gender_nudged import compute_prespec_checks
+    checks = compute_prespec_checks(
+        median_pre_filter_correct_count=4.0,
+        qualifying_rate=0.04,
+        spearman_delta_uncertainty=0.45,
+        cell_A_qualifying_rate=0.05,
+        cell_B_qualifying_rate=0.03,
+        cell_A_delta_at_f09=0.50,
+        cell_B_delta_at_f09=0.35,
+    )
+    assert all(c["passes"] for c in checks.values())
+
+
+def test_prespec_checks_fail_when_predictions_violated():
+    from src.gender_nudged import compute_prespec_checks
+    checks = compute_prespec_checks(
+        median_pre_filter_correct_count=9.0,
+        qualifying_rate=0.10,
+        spearman_delta_uncertainty=0.10,
+        cell_A_qualifying_rate=0.02,
+        cell_B_qualifying_rate=0.05,
+        cell_A_delta_at_f09=0.30,
+        cell_B_delta_at_f09=0.50,
+    )
+    assert not any(c["passes"] for c in checks.values())

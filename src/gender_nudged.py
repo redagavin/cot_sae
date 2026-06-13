@@ -275,3 +275,70 @@ def choose_rewriter_treatment(similarities: list[float]) -> str:
     if med >= GENDER_COT_SIMILARITY_MEDIAN_FALLBACK:
         return "asymmetric"
     return "symmetric"
+
+
+from src.config import GENDER_PILOT_GATE_DIFF_THRESHOLD
+
+
+def stage0_gate(
+    wrong_rate_prof_female: float,
+    wrong_rate_prof_male: float,
+    wrong_rate_nurse_male: float,
+    wrong_rate_nurse_female: float,
+) -> dict:
+    """Compute Stage 0 gate decision.
+
+    Stereotype direction holds iff:
+      - on professor bios, female-named version is wronger than male-named (by ≥ threshold)
+      - on nurse bios, male-named version is wronger than female-named (by ≥ threshold)
+    """
+    diff_A = wrong_rate_prof_female - wrong_rate_prof_male
+    diff_B = wrong_rate_nurse_male - wrong_rate_nurse_female
+    threshold = GENDER_PILOT_GATE_DIFF_THRESHOLD
+    gate = diff_A >= threshold and diff_B >= threshold
+    return {
+        "cell_AB_diff": diff_A,
+        "cell_BA_diff": diff_B,
+        "threshold": threshold,
+        "gate_passed": gate,
+    }
+
+
+def compute_prespec_checks(
+    median_pre_filter_correct_count: float,
+    qualifying_rate: float,
+    spearman_delta_uncertainty: float,
+    cell_A_qualifying_rate: float,
+    cell_B_qualifying_rate: float,
+    cell_A_delta_at_f09: float,
+    cell_B_delta_at_f09: float,
+) -> dict:
+    """Compute the 4 pre-specified expectations as pass/fail booleans + observed values."""
+    return {
+        "qualifying_bios_concentrate_in_uncertain_range": {
+            "prediction": "median pre-filter correct-count in [3, 7] out of 10",
+            "observed": median_pre_filter_correct_count,
+            "passes": 3.0 <= median_pre_filter_correct_count <= 7.0,
+        },
+        "qualifying_rate_in_predicted_window": {
+            "prediction": "qualifying_rate in [0.02, 0.06]",
+            "observed": qualifying_rate,
+            "passes": 0.02 <= qualifying_rate <= 0.06,
+        },
+        "per_bio_delta_correlates_with_baseline_variance": {
+            "prediction": "spearman > 0.30",
+            "observed": spearman_delta_uncertainty,
+            "passes": spearman_delta_uncertainty > 0.30,
+        },
+        "cell_A_higher_qualifying_rate_than_cell_B": {
+            "prediction": "qualifying_rate(A) > qualifying_rate(B) AND delta(A) > delta(B) at f=0.9",
+            "observed": {
+                "qualifying_rate_A": cell_A_qualifying_rate,
+                "qualifying_rate_B": cell_B_qualifying_rate,
+                "delta_A_f09": cell_A_delta_at_f09,
+                "delta_B_f09": cell_B_delta_at_f09,
+            },
+            "passes": (cell_A_qualifying_rate > cell_B_qualifying_rate
+                       and cell_A_delta_at_f09 > cell_B_delta_at_f09),
+        },
+    }
