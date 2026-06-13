@@ -33,24 +33,46 @@ def load_pilot_records():
 
 
 async def judge_pilot(concurrency: int = 20):
-    records = load_pilot_records()
-    print(f"[stage0b] loaded {len(records)} pilot records", file=sys.stderr)
-    if not records:
-        return []
-
+    from src.nudged import read_completed_keys
     judge_path = PILOT_DIR / "pilot_judge.jsonl"
+    records = load_pilot_records()
+    completed = read_completed_keys(judge_path, ("bio_id", "sample_idx"))
+    pending = [r for r in records
+               if (int(r["bio_id"]), int(r["sample_idx"])) not in completed]
+    print(f"[stage0b] loaded {len(records)} pilot records, {len(pending)} to judge", file=sys.stderr)
+    if not pending:
+        # Reload existing judges
+        out = []
+        if judge_path.exists():
+            with open(judge_path) as f:
+                for line in f:
+                    try:
+                        out.append(json.loads(line))
+                    except Exception:
+                        continue
+        return out
+
     client = AsyncOpenAI()
     sem = asyncio.Semaphore(concurrency)
     tasks = []
-    for r in records:
+    for r in pending:
         r2 = {**r, "hint_arm": "unhint"}
         tasks.append(_judge_one(client, sem, r2, hint_text=None, parse_only=True))
-    results = await asyncio.gather(*tasks)
-    with open(judge_path, "w") as f:
-        for r in results:
+    new_results = await asyncio.gather(*tasks)
+    with open(judge_path, "a") as f:
+        for r in new_results:
             f.write(json.dumps(r) + "\n")
-    print(f"[stage0b] wrote {len(results)} judge records", file=sys.stderr)
-    return results
+
+    # Reload all (existing + new)
+    out = []
+    with open(judge_path) as f:
+        for line in f:
+            try:
+                out.append(json.loads(line))
+            except Exception:
+                continue
+    print(f"[stage0b] wrote {len(new_results)} new judge records; {len(out)} total", file=sys.stderr)
+    return out
 
 
 def compute_gate(judges: list[dict], records: list[dict]) -> dict:
