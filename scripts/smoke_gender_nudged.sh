@@ -15,7 +15,7 @@ PYTHONPATH="$WORKDIR"
 export PYTHONPATH
 
 # 1. Confirm all scripts import cleanly.
-for script in run_gender_pilot analyze_gender_pilot rewrite_bios_gender run_gender_upstream judge_and_select_gender rewrite_prefix_gender run_gender_transplant analyze_gender_nudged; do
+for script in run_gender_pilot analyze_gender_pilot run_gender_prefilter analyze_gender_prefilter rewrite_bios_gender run_gender_upstream judge_and_select_gender rewrite_prefix_gender run_gender_transplant analyze_gender_nudged; do
     conda run -n $CONDA_ENV python -c "import scripts.$script" || { echo "FAIL: scripts.$script"; exit 1; }
 done
 echo "[smoke] all scripts import cleanly"

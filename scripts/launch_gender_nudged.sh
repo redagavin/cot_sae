@@ -44,7 +44,34 @@ case "${1:-main}" in
     ;;
   main)
     echo "=== Launching main pipeline (Stages 1a → 4) ==="
+    # Stage 1a.0a: pre-filter generation (GPU array)
+    JOB1A0A=$(sbatch --parsable \
+        --partition=$PARTITION_GPU \
+        --gres=gpu:a100:1 \
+        --time=04:00:00 \
+        --mem=64G \
+        --job-name=gnudged-prefilter \
+        --array=0-$((N_TASKS - 1)) \
+        --export=ALL \
+        --output=$WORKDIR/outputs/gender_nudged/logs/stage1a0a_%A_%a.log \
+        --error=$WORKDIR/outputs/gender_nudged/logs/stage1a0a_%A_%a.err \
+        --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
+            python scripts/run_gender_prefilter.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS")
+    # Stage 1a.0b: judge + identify uncertain
+    JOB1A0B=$(sbatch --parsable \
+        --dependency=afterok:$JOB1A0A \
+        --partition=$PARTITION_CPU \
+        --time=02:00:00 \
+        --mem=16G \
+        --cpus-per-task=4 \
+        --export=ALL \
+        --job-name=gnudged-prefilter-analyze \
+        --output=$WORKDIR/outputs/gender_nudged/logs/stage1a0b_%j.log \
+        --error=$WORKDIR/outputs/gender_nudged/logs/stage1a0b_%j.err \
+        --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 \
+            python scripts/analyze_gender_prefilter.py")
     JOB1A=$(sbatch --parsable \
+        --dependency=afterok:$JOB1A0B \
         --partition=$PARTITION_CPU \
         --time=02:00:00 \
         --mem=16G \
@@ -117,7 +144,9 @@ case "${1:-main}" in
         --error=$WORKDIR/outputs/gender_nudged/logs/stage4_%j.err \
         --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 \
             python scripts/analyze_gender_nudged.py")
-    echo "Stage 1a: $JOB1A"
+    echo "Stage 1a.0a: $JOB1A0A"
+    echo "Stage 1a.0b: $JOB1A0B (afterok $JOB1A0A)"
+    echo "Stage 1a: $JOB1A (afterok $JOB1A0B)"
     echo "Stage 1b: $JOB1B (afterok $JOB1A)"
     echo "Stage 2:  $JOB2 (afterok $JOB1B)"
     echo "Stage 3a: $JOB3A (afterok $JOB2)"

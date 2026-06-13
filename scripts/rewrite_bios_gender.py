@@ -43,8 +43,22 @@ async def main_async(args):
     print(f"[stage1a] {len(completed)} already processed", file=sys.stderr)
 
     rows = prepare_bios_pool(seed=args.seed)
-    candidates = filter_counter_stereotypical(rows)
+    all_candidates = filter_counter_stereotypical(rows)
+    uncertain_path = GENDER_NUDGED_DIR / "uncertain_pool.jsonl"
+    if not uncertain_path.exists():
+        print(f"[stage1a] ERROR: uncertain_pool.jsonl not found. Run prefilter (Stage 1a.0) first.",
+              file=sys.stderr)
+        sys.exit(2)
+    uncertain_ids = set()
+    with open(uncertain_path) as f:
+        for line in f:
+            try:
+                uncertain_ids.add(int(json.loads(line)["bio_id"]))
+            except Exception:
+                continue
+    candidates = all_candidates[all_candidates["bio_id"].isin(uncertain_ids)]
     pending = candidates[~candidates["bio_id"].isin({k[0] for k in completed})]
+    print(f"[stage1a] {len(candidates)}/{len(all_candidates)} uncertain candidates", file=sys.stderr)
     print(f"[stage1a] {len(pending)}/{len(candidates)} pending", file=sys.stderr)
 
     client = AsyncOpenAI()
