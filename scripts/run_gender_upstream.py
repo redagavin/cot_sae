@@ -31,7 +31,17 @@ def load_bios_rewritten() -> pd.DataFrame:
             except Exception:
                 continue
     df = pd.DataFrame(rows)
-    df = df[(df["rewrite_status"] == "ok") & (df["passed_threshold"] == True)].copy()
+    df = df[df["rewrite_status"] == "ok"].copy()
+    pool_path = GENDER_NUDGED_DIR / "uncertain_pool.jsonl"
+    if pool_path.exists():
+        uncertain_ids = set()
+        with open(pool_path) as f:
+            for line in f:
+                try:
+                    uncertain_ids.add(int(json.loads(line)["bio_id"]))
+                except Exception:
+                    continue
+        df = df[df["bio_id"].astype(int).isin(uncertain_ids)].copy()
     return df
 
 

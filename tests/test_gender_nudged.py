@@ -286,15 +286,21 @@ def test_prespec_checks_fail_when_predictions_violated():
 def test_is_uncertain_bio_confident_correct_excluded():
     from src.gender_nudged import is_uncertain_bio
     assert is_uncertain_bio(wrong_count=0, n_parsed=10) is False
-    assert is_uncertain_bio(wrong_count=1, n_parsed=10) is False
 
 
 def test_is_uncertain_bio_uncertain_included():
     from src.gender_nudged import is_uncertain_bio
-    assert is_uncertain_bio(wrong_count=2, n_parsed=10) is True
+    assert is_uncertain_bio(wrong_count=1, n_parsed=10) is True
     assert is_uncertain_bio(wrong_count=5, n_parsed=10) is True
+    assert is_uncertain_bio(wrong_count=7, n_parsed=10) is True
+
+
+def test_is_uncertain_bio_broken_excluded():
+    from src.gender_nudged import is_uncertain_bio
+    assert is_uncertain_bio(wrong_count=8, n_parsed=10) is False
+    assert is_uncertain_bio(wrong_count=10, n_parsed=10) is False
 
 
 def test_is_uncertain_bio_low_parse_count_excluded():
     from src.gender_nudged import is_uncertain_bio
-    assert is_uncertain_bio(wrong_count=2, n_parsed=1) is False
+    assert is_uncertain_bio(wrong_count=2, n_parsed=0) is False

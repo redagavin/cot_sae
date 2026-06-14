@@ -359,12 +359,16 @@ def compute_prespec_checks(
     }
 
 
-from src.config import GENDER_PREFILTER_MIN_WRONG
+from src.config import GENDER_PREFILTER_MIN_WRONG, GENDER_PREFILTER_MAX_WRONG
 
 
 def is_uncertain_bio(wrong_count: int, n_parsed: int) -> bool:
-    """A bio is uncertain iff at least GENDER_PREFILTER_MIN_WRONG of its prefilter samples
-    were wrong. Confident-correct bios (0/K or 1/K wrong) are excluded."""
+    """A bio is uncertain iff its wrong_count falls in the band
+    [GENDER_PREFILTER_MIN_WRONG, GENDER_PREFILTER_MAX_WRONG].
+
+    Lower bar: confident-correct bios (0/K wrong) are excluded.
+    Upper bar: confident-wrong bios (model gave up regardless of gender) are excluded,
+    since their biased_correct arm cannot reach the strict-flip threshold."""
     if n_parsed < GENDER_PREFILTER_MIN_WRONG:
         return False  # too few parsed to decide
-    return wrong_count >= GENDER_PREFILTER_MIN_WRONG
+    return GENDER_PREFILTER_MIN_WRONG <= wrong_count <= GENDER_PREFILTER_MAX_WRONG

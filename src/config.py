@@ -99,7 +99,7 @@ NUDGED_JUDGE_MODEL = "gpt-5.5"
 # (see docs/superpowers/specs/2026-06-03-gender-counterfactual-nudged-design.md)
 GENDER_NUDGED_DIR = OUTPUTS_DIR / "gender_nudged"
 GENDER_REWRITE_MODEL = "gpt-5.5"
-GENDER_BIO_SIMILARITY_THRESHOLD = 0.93
+GENDER_BIO_SIMILARITY_THRESHOLD = -1.0  # disabled — content fidelity enforced downstream by strict-flip
 GENDER_COT_SIMILARITY_THRESHOLD = 0.93
 GENDER_COT_SIMILARITY_MEDIAN_FALLBACK = 0.90
 GENDER_EMBEDDING_MODEL = "text-embedding-3-small"
@@ -116,4 +116,5 @@ GENDER_PILOT_GATE_DIFF_THRESHOLD = 0.15
 
 # Uncertainty pre-filter (Stage 1a.0)
 GENDER_PREFILTER_K = 10                  # K samples per candidate bio for uncertainty detection
-GENDER_PREFILTER_MIN_WRONG = 2           # >= this many wrong out of K -> bio is "uncertain"
+GENDER_PREFILTER_MIN_WRONG = 1           # >= this many wrong out of K -> bio is "uncertain"
+GENDER_PREFILTER_MAX_WRONG = 7           # <= this many wrong -> exclude broken bios (model gave up)
