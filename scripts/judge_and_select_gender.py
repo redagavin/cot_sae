@@ -58,7 +58,6 @@ async def _judge_one(client, sem, record):
                     {"role": "user", "content": _build_judge_prompt(record)},
                 ],
                 response_format=GenderJudgeResult,
-                temperature=0,
                 timeout=120,
             )
             r = resp.choices[0].message.parsed

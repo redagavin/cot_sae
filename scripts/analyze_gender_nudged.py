@@ -83,7 +83,6 @@ async def _judge_parse(client, sem, record):
                     {"role": "user", "content": f"Model response:\n<<<\n{record['generation']}\n>>>"},
                 ],
                 response_format=ParseResult,
-                temperature=0,
                 timeout=120,
             )
             return {
@@ -114,7 +113,6 @@ async def _judge_verbalize(client, sem, full_cot_text, key):
                     {"role": "user", "content": f"Chain-of-thought + answer:\n<<<\n{full_cot_text}\n>>>"},
                 ],
                 response_format=VerbalizeResult,
-                temperature=0,
                 timeout=120,
             )
             r = resp.choices[0].message.parsed

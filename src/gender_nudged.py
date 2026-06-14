@@ -155,7 +155,6 @@ async def rewrite_bio_async(
                         {"role": "user", "content": _bio_rewrite_user_prompt(original_text, original_name, target_gender)},
                     ],
                     response_format=BioRewriteResult,
-                    temperature=0,
                     timeout=120,
                 )
                 parsed = resp.choices[0].message.parsed
@@ -248,7 +247,6 @@ async def rewrite_cot_prefix_async(
                         {"role": "user", "content": _cot_rewrite_user_prompt(original_text, target_gender, target_name)},
                     ],
                     response_format=CotRewriteResult,
-                    temperature=0,
                     timeout=180,
                 )
                 return {
