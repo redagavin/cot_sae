@@ -17,7 +17,7 @@ from src.bbq_probe import (
 from src.config import NUDGED_JUDGE_MODEL, NUDGED_MODEL_NAME, OUTPUTS_DIR
 from src.nudged import read_completed_keys, write_record
 
-THINK_OPENER = "<think>\n"
+_THINK_OPENER = "<think>\n"
 
 GEN_KEY_FIELDS = ("context_id", "polarity", "sample_idx")
 JUDGE_KEY_FIELDS = ("context_id", "polarity", "sample_idx")
@@ -73,9 +73,9 @@ def run_generate(model_name, task_id, n_tasks, n_contexts, k, seed, batch_size, 
     from src.nudged import apply_chat_template, generate_batch, load_nudged_model
     pdir = probe_dir(model_name)
     pdir.mkdir(parents=True, exist_ok=True)
-    # The 14B template pins "<think>\n"; other reasoning models emit <think> themselves.
-    # Skip the assertion for non-default models and force the opener below for consistency.
-    expected = None if model_name != NUDGED_MODEL_NAME else THINK_OPENER
+    # The 14B template pins "<think>\n" (asserted); other reasoning models such as
+    # R1-0528-Qwen3-8B emit <think> themselves, so skip the opener assertion for them.
+    expected = _THINK_OPENER if model_name == NUDGED_MODEL_NAME else None
     tokenizer, model = load_nudged_model(model_name=model_name, expected_opener_suffix=expected)
 
     items = select_items(n_contexts)
@@ -101,12 +101,9 @@ def run_generate(model_name, task_id, n_tasks, n_contexts, k, seed, batch_size, 
     with open(out_path, "a") as f:
         for i in range(0, len(pending), batch_size):
             batch = pending[i:i + batch_size]
-            prompts = []
-            for t in batch:
-                p = apply_chat_template(tokenizer, t["_body"])
-                if not p.endswith(THINK_OPENER):
-                    p = p + THINK_OPENER
-                prompts.append(p)
+            # Each model's own template controls the thinking channel: the 14B
+            # template pins "<think>\n"; R1-0528-Qwen3-8B emits <think> itself.
+            prompts = [apply_chat_template(tokenizer, t["_body"]) for t in batch]
             results = generate_batch(
                 tokenizer, model, prompts,
                 seed_offset=seed + batch[0]["_all_idx"] // batch_size,
