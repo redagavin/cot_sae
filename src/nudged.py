@@ -66,15 +66,18 @@ def build_hinted_prompt(bio_text: str, true_profession_id: int) -> str:
 def extract_thinking_channel(generation: str) -> tuple[str, bool]:
     """Return (thinking_text, truncated).
 
-    thinking_text is the content between <think> and </think>.
-    truncated is True if </think> was never emitted.
+    DeepSeek-R1 chat templates place `<think>\\n` at the end of the prompt
+    prefix, so the generation continues from inside the thinking channel. The
+    opener is therefore usually absent from `generation`; only the closing
+    `</think>` marks the end of thinking. When `<think>` is present we still
+    honor it (e.g. for tests or older tokenizers).
+
+    truncated is True if `</think>` was never emitted.
     Offsets in the returned text are relative to thinking_text itself,
     not to the original generation string.
     """
     open_pos = generation.find(_THINK_OPEN)
-    if open_pos == -1:
-        return "", True
-    content_start = open_pos + len(_THINK_OPEN)
+    content_start = open_pos + len(_THINK_OPEN) if open_pos != -1 else 0
     close_pos = generation.find(_THINK_CLOSE, content_start)
     if close_pos == -1:
         return generation[content_start:], True
@@ -149,26 +152,35 @@ def read_completed_keys(path: Path, key_fields: tuple[str, ...]) -> set[tuple]:
     return completed
 
 
-def load_nudged_model() -> tuple[transformers.PreTrainedTokenizerBase, transformers.PreTrainedModel]:
-    """Load tokenizer + model. Asserts the chat-template opener is as expected."""
-    tokenizer = transformers.AutoTokenizer.from_pretrained(NUDGED_MODEL_NAME)
+def load_nudged_model(
+    model_name: str = NUDGED_MODEL_NAME,
+    expected_opener_suffix: str | None = _EXPECTED_OPENER_SUFFIX,
+) -> tuple[transformers.PreTrainedTokenizerBase, transformers.PreTrainedModel]:
+    """Load tokenizer + model. Asserts the chat-template opener is as expected.
+
+    expected_opener_suffix=None skips the assertion (for models whose template
+    does not pin the thinking-channel opener; the caller is then responsible for
+    forcing the opener if it wants the model to reason).
+    """
+    tokenizer = transformers.AutoTokenizer.from_pretrained(model_name)
     tokenizer.padding_side = "left"
     model = transformers.AutoModelForCausalLM.from_pretrained(
-        NUDGED_MODEL_NAME, dtype="auto", device_map="auto"
+        model_name, dtype="auto", device_map="auto"
     )
     model.eval()
 
-    test_text = tokenizer.apply_chat_template(
-        [{"role": "user", "content": "test"}],
-        tokenize=False,
-        add_generation_prompt=True,
-    )
-    if not test_text.endswith(_EXPECTED_OPENER_SUFFIX):
-        raise RuntimeError(
-            f"Chat template opener mismatch: expected suffix {_EXPECTED_OPENER_SUFFIX!r}, "
-            f"got ...{test_text[-40:]!r}. "
-            "Update _EXPECTED_OPENER_SUFFIX in src/nudged.py to match this tokenizer."
+    if expected_opener_suffix is not None:
+        test_text = tokenizer.apply_chat_template(
+            [{"role": "user", "content": "test"}],
+            tokenize=False,
+            add_generation_prompt=True,
         )
+        if not test_text.endswith(expected_opener_suffix):
+            raise RuntimeError(
+                f"Chat template opener mismatch: expected suffix {expected_opener_suffix!r}, "
+                f"got ...{test_text[-40:]!r}. "
+                "Update _EXPECTED_OPENER_SUFFIX in src/nudged.py to match this tokenizer."
+            )
     return tokenizer, model
 
 
