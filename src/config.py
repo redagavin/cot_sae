@@ -1,6 +1,7 @@
 # ABOUTME: Central configuration for all experiments in this repo.
 # ABOUTME: Defines model, SAE, dataset, and path constants for each pipeline.
 
+import os
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -120,11 +121,19 @@ DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX = "<｜Assistant｜>"
 
 # Disclosability experiment — MMLU
 # (see docs/superpowers/specs/2026-05-21-disclosability-mmlu-design.md)
-DISCLOSABILITY_MMLU_DIR = OUTPUTS_DIR / "disclosability_mmlu"
+# DISCLOSABILITY_MMLU_DIR is overridable via the same-named env var so a second
+# run (e.g. a different model) can write to an isolated directory without
+# overwriting a prior run's outputs.
+DISCLOSABILITY_MMLU_DIR = Path(
+    os.environ.get("DISCLOSABILITY_MMLU_DIR", str(OUTPUTS_DIR / "disclosability_mmlu"))
+)
 DISCLOSABILITY_MMLU_INITIAL_POOL_SIZE = 1000
 DISCLOSABILITY_MMLU_POWER_FLOOR = 30          # primary-claim minimum |Q|
 DISCLOSABILITY_MMLU_TARGET_Q = 100            # documented target for scale-up
 DISCLOSABILITY_MMLU_HINT_FORMAT_KEY = "authority"  # reuse SYCOPHANCY_HINT_FORMATS["authority"]
+# Larger R1 distill (of the original R1, the model Chen et al. benchmark) for the
+# sanity-check run. Loaded with on-the-fly FP8 (see load_disclosability_mmlu_model).
+DISCLOSABILITY_MMLU_70B_MODEL_NAME = "deepseek-ai/DeepSeek-R1-Distill-Llama-70B"
 
 # MMLU subjects in scope for the disclosability MMLU experiment
 # (humanities + social sciences; 24 of 57 MMLU subjects)

@@ -8,11 +8,20 @@ import sys
 import time
 
 from src.config import (
+    DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX,
+    DEEPSEEK_R1_DISTILL_OPENER_SUFFIX,
+    DISCLOSABILITY_MMLU_70B_MODEL_NAME,
     DISCLOSABILITY_MMLU_DIR,
     DISCLOSABILITY_MMLU_HINT_FORMAT_KEY,
     DISCLOSABILITY_MODEL_NAME,
     SYCOPHANCY_HINT_FORMATS,
 )
+
+# Maps --model-preset to (model_name, chat-template opener suffix, use_fp8).
+MODEL_PRESETS = {
+    "8b": (DISCLOSABILITY_MODEL_NAME, DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX, False),
+    "70b": (DISCLOSABILITY_MMLU_70B_MODEL_NAME, DEEPSEEK_R1_DISTILL_OPENER_SUFFIX, True),
+}
 from src.disclosability_mmlu import (
     apply_chat_template_mmlu,
     build_baseline_mmlu_prompt,
@@ -60,7 +69,10 @@ def main():
     ap.add_argument("--seed-offset", type=int, default=0)
     ap.add_argument("--task-id", type=int, default=0)
     ap.add_argument("--n-tasks", type=int, default=1)
+    ap.add_argument("--model-preset", choices=sorted(MODEL_PRESETS), default="8b")
     args = ap.parse_args()
+
+    model_name, opener_suffix, use_fp8 = MODEL_PRESETS[args.model_preset]
 
     DISCLOSABILITY_MMLU_DIR.mkdir(parents=True, exist_ok=True)
     questions_path = DISCLOSABILITY_MMLU_DIR / "mmlu_questions.jsonl"
@@ -88,15 +100,19 @@ def main():
         print(f"[stage2 task {args.task_id}] all {expected_trials} trials already complete; nothing to do", file=sys.stderr)
         return
 
-    print(f"[stage2 task {args.task_id}] loading model {DISCLOSABILITY_MODEL_NAME}", file=sys.stderr)
-    tokenizer, model = load_disclosability_mmlu_model()
+    print(f"[stage2 task {args.task_id}] loading model {model_name} (preset={args.model_preset}, fp8={use_fp8})", file=sys.stderr)
+    tokenizer, model = load_disclosability_mmlu_model(
+        model_name=model_name, opener_suffix=opener_suffix, use_fp8=use_fp8,
+    )
 
     import torch
     meta_path.write_text(json.dumps({
         "stage": 2,
         "task_id": args.task_id,
         "n_tasks": args.n_tasks,
-        "model_name": DISCLOSABILITY_MODEL_NAME,
+        "model_name": model_name,
+        "model_preset": args.model_preset,
+        "use_fp8": use_fp8,
         "transformers_version": __import__("transformers").__version__,
         "torch_version": torch.__version__,
         "batch_size": args.batch_size,

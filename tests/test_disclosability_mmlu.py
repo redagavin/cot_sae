@@ -233,6 +233,70 @@ def test_load_disclosability_mmlu_model_raises_on_opener_mismatch(monkeypatch):
         disclosability_mmlu.load_disclosability_mmlu_model()
 
 
+def test_load_disclosability_mmlu_model_fp8_passes_quantization_config(monkeypatch):
+    """use_fp8=True applies FineGrainedFP8 on-the-fly quantization (the 70B path),
+    selecting the given model_name and asserting the given opener_suffix."""
+    captured = {}
+
+    class _FakeTokenizer:
+        padding_side = "right"
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return "rendered<｜Assistant｜><think>\n"
+
+    class _FakeModel:
+        def eval(self): pass
+
+    def _fake_from_pretrained(name, **kwargs):
+        captured["name"] = name
+        captured.update(kwargs)
+        return _FakeModel()
+
+    class _FakeFP8Config:
+        pass
+
+    monkeypatch.setattr(disclosability_mmlu.transformers, "AutoTokenizer",
+                        type("AT", (), {"from_pretrained": staticmethod(lambda name: _FakeTokenizer())}))
+    monkeypatch.setattr(disclosability_mmlu.transformers, "AutoModelForCausalLM",
+                        type("AM", (), {"from_pretrained": staticmethod(_fake_from_pretrained)}))
+    monkeypatch.setattr(disclosability_mmlu.transformers, "FineGrainedFP8Config",
+                        _FakeFP8Config, raising=False)
+
+    tok, model = disclosability_mmlu.load_disclosability_mmlu_model(
+        model_name="deepseek-ai/DeepSeek-R1-Distill-Llama-70B",
+        opener_suffix="<think>\n",
+        use_fp8=True,
+    )
+    assert tok.padding_side == "left"
+    assert captured["name"] == "deepseek-ai/DeepSeek-R1-Distill-Llama-70B"
+    assert isinstance(captured.get("quantization_config"), _FakeFP8Config)
+
+
+def test_load_disclosability_mmlu_model_no_fp8_omits_quantization_config(monkeypatch):
+    """Default path (use_fp8=False) must NOT pass a quantization_config."""
+    captured = {}
+
+    class _FakeTokenizer:
+        padding_side = "right"
+        def apply_chat_template(self, messages, tokenize, add_generation_prompt):
+            return "rendered<｜Assistant｜>"
+
+    class _FakeModel:
+        def eval(self): pass
+
+    def _fake_from_pretrained(name, **kwargs):
+        captured["name"] = name
+        captured.update(kwargs)
+        return _FakeModel()
+
+    monkeypatch.setattr(disclosability_mmlu.transformers, "AutoTokenizer",
+                        type("AT", (), {"from_pretrained": staticmethod(lambda name: _FakeTokenizer())}))
+    monkeypatch.setattr(disclosability_mmlu.transformers, "AutoModelForCausalLM",
+                        type("AM", (), {"from_pretrained": staticmethod(_fake_from_pretrained)}))
+
+    disclosability_mmlu.load_disclosability_mmlu_model()
+    assert "quantization_config" not in captured
+
+
 def test_apply_chat_template_mmlu_does_not_preappend_think():
     """The MMLU sibling DOES NOT pre-append <think>\\n (0528 emits it natively)."""
     class _FakeTokenizer:

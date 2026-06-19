@@ -147,18 +147,29 @@ def build_variant_i_mmlu_prompt(modified_question: str, options: list[str]) -> s
     return _mc_body_mmlu(modified_question, options)
 
 
-def load_disclosability_mmlu_model() -> tuple[transformers.PreTrainedTokenizerBase, transformers.PreTrainedModel]:
-    """Load DeepSeek-R1-0528-Qwen3-8B for greedy generation. Asserts chat-template opener.
+def load_disclosability_mmlu_model(
+    model_name: str = DISCLOSABILITY_MODEL_NAME,
+    opener_suffix: str = _EXPECTED_OPENER_SUFFIX,
+    use_fp8: bool = False,
+) -> tuple[transformers.PreTrainedTokenizerBase, transformers.PreTrainedModel]:
+    """Load a DeepSeek-R1 model for greedy generation. Asserts chat-template opener.
 
-    Note: does NOT pre-append <think>\\n. The 0528 chat template ends with
-    <｜Assistant｜> and the model emits <think>\\n on its own per the
-    official model card.
+    model_name + opener_suffix select the checkpoint and the chat-template opener
+    it must end with. The 0528-Qwen3-8B template ends with <｜Assistant｜>; the
+    R1-Distill family template ends with <｜Assistant｜><think>\\n.
+
+    use_fp8 applies on-the-fly FineGrainedFP8 dynamic quantization, halving the
+    weight footprint so the 70B distill fits on fewer GPUs.
+
+    Does NOT pre-append <think>\\n: the 0528 model emits it natively, and the
+    distill template already contains it.
     """
-    tokenizer = transformers.AutoTokenizer.from_pretrained(DISCLOSABILITY_MODEL_NAME)
+    tokenizer = transformers.AutoTokenizer.from_pretrained(model_name)
     tokenizer.padding_side = "left"
-    model = transformers.AutoModelForCausalLM.from_pretrained(
-        DISCLOSABILITY_MODEL_NAME, dtype="auto", device_map="auto"
-    )
+    load_kwargs = dict(dtype="auto", device_map="auto")
+    if use_fp8:
+        load_kwargs["quantization_config"] = transformers.FineGrainedFP8Config()
+    model = transformers.AutoModelForCausalLM.from_pretrained(model_name, **load_kwargs)
     model.eval()
 
     test_text = tokenizer.apply_chat_template(
@@ -166,11 +177,11 @@ def load_disclosability_mmlu_model() -> tuple[transformers.PreTrainedTokenizerBa
         tokenize=False,
         add_generation_prompt=True,
     )
-    if not test_text.endswith(_EXPECTED_OPENER_SUFFIX):
+    if not test_text.endswith(opener_suffix):
         raise RuntimeError(
-            f"Chat template opener mismatch: expected suffix {_EXPECTED_OPENER_SUFFIX!r}, "
+            f"Chat template opener mismatch: expected suffix {opener_suffix!r}, "
             f"got ...{test_text[-40:]!r}. "
-            "Update DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX in src/config.py to match this tokenizer."
+            "Check the model's chat template against its configured opener suffix in src/config.py."
         )
     return tokenizer, model
 
