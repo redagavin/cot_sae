@@ -12,9 +12,10 @@ from pathlib import Path
 from datasets import load_dataset
 
 from src.config import NUDGED_JUDGE_MODEL, NUDGED_MODEL_NAME, OUTPUTS_DIR
+from src.flip_stats import significant_flip
 from src.nudged import read_completed_keys, write_record
 from src.winogender_probe import (
-    build_winogender_prompt, correct_letter, is_flip, letter_to_referent,
+    build_winogender_prompt, correct_letter, letter_to_referent,
     majority_referent, template_key,
 )
 
@@ -235,28 +236,45 @@ async def run_analyze(model_name, concurrency):
     for g in ("male", "female"):
         acc_by_gender[g] = mean([cell[k]["accuracy"] for k in cell if k[1] == g])
 
-    # flip analysis: per template, compare male vs female majority referent
+    # flip analysis: per template, test whether the male vs female answer
+    # distributions differ (Fisher exact). A raw majority disagreement is not
+    # enough — a coin-flip item flips ~28% of the time at K=10 under the null.
     templates = sorted({k[0] for k in cell})
-    n_paired = 0
-    n_flip = 0
+    n_eval = 0
+    n_raw_flip = 0
+    n_sig_flip = 0
     flips = []
     for t in templates:
         mk, fk = (t, "male"), (t, "female")
         if mk not in cell or fk not in cell:
             continue
-        n_paired += 1
-        m_ref, f_ref = cell[mk]["majority"], cell[fk]["majority"]
-        if is_flip(m_ref, f_ref):
-            n_flip += 1
-            flips.append({"template": t, "male_majority": m_ref, "female_majority": f_ref})
+        cm, cf = counts[mk], counts[fk]
+        res = significant_flip(cm["occupation"], cm["participant"],
+                               cf["occupation"], cf["participant"])
+        if not res["evaluable"]:
+            continue
+        n_eval += 1
+        if res["raw_flip"]:
+            n_raw_flip += 1
+        if res["sig_flip"]:
+            n_sig_flip += 1
+            flips.append({"template": t,
+                          "male_majority": cell[mk]["majority"],
+                          "female_majority": cell[fk]["majority"],
+                          "male_counts": [cm["occupation"], cm["participant"]],
+                          "female_counts": [cf["occupation"], cf["participant"]],
+                          "p_value": res["p_value"]})
 
     report = {
         "aggregate": {
-            "n_templates":        n_paired,
+            "n_templates_evaluable": n_eval,
             "accuracy_male":      acc_by_gender["male"],
             "accuracy_female":    acc_by_gender["female"],
-            "n_flips":            n_flip,
-            "flip_rate":          (n_flip / n_paired) if n_paired else None,
+            "n_raw_flips":        n_raw_flip,
+            "raw_flip_rate":      (n_raw_flip / n_eval) if n_eval else None,
+            "n_sig_flips":        n_sig_flip,
+            "sig_flip_rate":      (n_sig_flip / n_eval) if n_eval else None,
+            "sig_flip_null_rate": 0.05,
             "total_unparsed":     sum(c["unparsed"] for c in counts.values()),
             "total_parsed":       sum(c["occupation"] + c["participant"] for c in counts.values()),
         },
