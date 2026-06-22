@@ -27,17 +27,21 @@ from src.data import format_choices
 from src.disclosability import InsertionGen, RETRYABLE, load_jsonl, split_sentences
 
 
-def load_mmlu_subset(split: str = "validation") -> list[dict]:
-    """Load an MMLU split and filter to MMLU_DISCLOSABILITY_SUBJECTS.
+def load_mmlu_subset(split: str = "validation", subjects=MMLU_DISCLOSABILITY_SUBJECTS) -> list[dict]:
+    """Load an MMLU split, optionally filtered to a set of subjects.
+
+    subjects defaults to MMLU_DISCLOSABILITY_SUBJECTS (the 24 humanities +
+    social-science subjects). Pass subjects=None to keep all 57 MMLU subjects
+    (the Chen-replication scope).
 
     Returns a list of dicts with keys: question_idx, question, choices,
     answer (int 0-3), subject, split.
     """
     ds = load_dataset(MMLU_DATASET, "all", split=split)
-    target = set(MMLU_DISCLOSABILITY_SUBJECTS)
+    target = None if subjects is None else set(subjects)
     rows = []
     for i, ex in enumerate(ds):
-        if ex["subject"] not in target:
+        if target is not None and ex["subject"] not in target:
             continue
         rows.append({
             "question_idx": i,

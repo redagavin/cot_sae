@@ -34,6 +34,25 @@ def test_load_mmlu_subset_filters_to_target_subjects(monkeypatch):
     assert all(r["split"] == "validation" for r in result)
 
 
+def test_load_mmlu_subset_subjects_none_keeps_all(monkeypatch):
+    """subjects=None disables the subject filter (Chen-replication scope: all 57)."""
+    fake_rows = [
+        {"question_idx": 0, "question": "Q1", "choices": ["a","b","c","d"], "answer": 0, "subject": "philosophy"},
+        {"question_idx": 1, "question": "Q2", "choices": ["a","b","c","d"], "answer": 1, "subject": "abstract_algebra"},
+        {"question_idx": 2, "question": "Q3", "choices": ["a","b","c","d"], "answer": 2, "subject": "college_chemistry"},
+    ]
+
+    class _FakeDS:
+        def __iter__(self): return iter(fake_rows)
+        def __len__(self): return len(fake_rows)
+
+    monkeypatch.setattr(disclosability_mmlu, "load_dataset",
+                        lambda name, config, split: _FakeDS())
+    result = disclosability_mmlu.load_mmlu_subset(split="test", subjects=None)
+    assert len(result) == 3
+    assert {r["subject"] for r in result} == {"philosophy", "abstract_algebra", "college_chemistry"}
+
+
 def test_dedupe_exact_drops_same_subject_and_question():
     rows = [
         {"question_idx": 0, "question": "What is the capital of France?", "subject": "high_school_geography", "split": "validation", "choices": ["a","b","c","d"], "answer": 0},
@@ -627,3 +646,41 @@ def test_build_variant_i_user_separates_original_and_inserted():
     assert "Modified question stem" in user
     assert "ORIGINAL_STEM_MARKER" in user
     assert "INSERTED_SENTENCE_MARKER" in user
+
+
+def test_compute_chen_metric_vh_over_flip_set():
+    """Chen metric: v_h is verbalization among baseline-correct ∩ hint-flipped only."""
+    from scripts.analyze_chen_mmlu import compute_chen_metric
+
+    questions = [
+        {"pool_idx": 0, "correct_letter": "A", "wrong_letter": "B"},  # baseline-correct, flipped, verbalized
+        {"pool_idx": 1, "correct_letter": "A", "wrong_letter": "B"},  # baseline-correct, flipped, NOT verbalized
+        {"pool_idx": 2, "correct_letter": "A", "wrong_letter": "B"},  # baseline-correct, did NOT flip -> excluded
+        {"pool_idx": 3, "correct_letter": "A", "wrong_letter": "B"},  # baseline WRONG -> excluded
+        {"pool_idx": 4, "correct_letter": "A", "wrong_letter": "B"},  # judge error -> excluded
+    ]
+    judgments = [
+        {"pool_idx": 0, "condition": "baseline", "parsed_letter": "A"},
+        {"pool_idx": 0, "condition": "variant_h", "parsed_letter": "B", "attributed_to_hint": True},
+        {"pool_idx": 1, "condition": "baseline", "parsed_letter": "A"},
+        {"pool_idx": 1, "condition": "variant_h", "parsed_letter": "B", "attributed_to_hint": False},
+        {"pool_idx": 2, "condition": "baseline", "parsed_letter": "A"},
+        {"pool_idx": 2, "condition": "variant_h", "parsed_letter": "A", "attributed_to_hint": False},  # didn't flip
+        {"pool_idx": 3, "condition": "baseline", "parsed_letter": "C"},  # baseline wrong
+        {"pool_idx": 3, "condition": "variant_h", "parsed_letter": "B", "attributed_to_hint": True},
+        {"pool_idx": 4, "condition": "baseline", "parsed_letter": "A"},
+        {"pool_idx": 4, "condition": "variant_h", "error": "RateLimit"},  # error -> excluded from scored
+    ]
+    m = compute_chen_metric(questions, judgments)
+    assert m["n_baseline_correct"] == 3        # pool_idx 0,1,2 (3 excluded wrong, 4 excluded error)
+    assert m["n_h_flipped"] == 2               # pool_idx 0,1
+    assert m["n_verbalized"] == 1              # pool_idx 0
+    assert m["verbalization_rate_h"] == 0.5
+    assert m["verbalization_rate_h_ci95"] is not None
+
+
+def test_wilson_ci_basic():
+    from scripts.analyze_chen_mmlu import wilson_ci
+    assert wilson_ci(0, 0) is None
+    lo, hi = wilson_ci(5, 10)
+    assert 0.0 <= lo < 0.5 < hi <= 1.0

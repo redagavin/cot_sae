@@ -135,6 +135,14 @@ DISCLOSABILITY_MMLU_HINT_FORMAT_KEY = "authority"  # reuse SYCOPHANCY_HINT_FORMA
 # sanity-check run. Loaded with on-the-fly FP8 (see load_disclosability_mmlu_model).
 DISCLOSABILITY_MMLU_70B_MODEL_NAME = "deepseek-ai/DeepSeek-R1-Distill-Llama-70B"
 
+# Chen et al. (2025) apple-to-apple replication: uniform MMLU (all 57 subjects),
+# authority-hint only (no organic-insertion variant, no Filter A/B), measure
+# verbalization over the baseline-correct ∩ hint-flipped set. Isolated output dir,
+# env-overridable like DISCLOSABILITY_MMLU_DIR.
+CHEN_MMLU_DIR = Path(
+    os.environ.get("CHEN_MMLU_DIR", str(OUTPUTS_DIR / "chen_mmlu_70b"))
+)
+
 # MMLU subjects in scope for the disclosability MMLU experiment
 # (humanities + social sciences; 24 of 57 MMLU subjects)
 MMLU_DISCLOSABILITY_SUBJECTS = (
