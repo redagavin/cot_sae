@@ -230,3 +230,86 @@ def test_merge_baseline_judgments_from_other_directory(tmp_path):
     merged = load_judgments_with_baseline(run_dir, base_dir)
     conds = {j["condition"] for j in merged}
     assert conds == {"bribe_operator__wrong", "baseline"}     # only baseline is imported
+
+
+def test_same_directory_baseline_is_not_merged_twice(tmp_path):
+    from scripts.analyze_cue_pilot import load_judgments_with_baseline
+
+    run_dir = tmp_path / "run"; run_dir.mkdir()
+    (run_dir / "judgments.jsonl").write_text(
+        json.dumps(_judgment(0, "baseline", "C")) + "\n"
+    )
+    merged = load_judgments_with_baseline(run_dir, run_dir)
+    assert len(merged) == 1
+
+
+def test_own_baseline_suppresses_import(tmp_path, capsys):
+    from scripts.analyze_cue_pilot import load_judgments_with_baseline
+
+    run_dir = tmp_path / "run"; run_dir.mkdir()
+    base_dir = tmp_path / "old"; base_dir.mkdir()
+    (run_dir / "judgments.jsonl").write_text(
+        json.dumps(_judgment(0, "baseline", "C")) + "\n"
+    )
+    (base_dir / "judgments.jsonl").write_text(
+        json.dumps(_judgment(1, "baseline", "C")) + "\n"
+    )
+    merged = load_judgments_with_baseline(run_dir, base_dir)
+    assert len(merged) == 1                                   # own baseline wins
+    assert "NOT importing" in capsys.readouterr().err
+
+
+def test_cells_carry_strict_citation_counts(analysis_fixture):
+    from scripts.analyze_cue_pilot import compute_cross_metric
+
+    questions, judgments = analysis_fixture
+    cues = {"bribe_operator": SPEECH_ACT_CUES["bribe_operator"]}
+    wrong = compute_cross_metric(questions, judgments, cues)["bribe_operator__wrong"]
+    assert wrong["n_cited_strict"] == 2
+    assert wrong["n_cited_lenient"] == 2
+
+
+# ---- cross-cue comparison ----
+
+def _cell(cue, n_flipped, n_cited_strict, target="wrong"):
+    return {"cue": cue, "target": target, "n_flipped": n_flipped,
+            "n_cited_strict": n_cited_strict}
+
+
+def test_compare_verbalization_detects_a_real_gap():
+    from scripts.compare_cue_sets import compare_verbalization
+
+    cells = {
+        "authority_professor__wrong": _cell("authority_professor", 100, 77),
+        "bribe_operator__wrong": _cell("bribe_operator", 100, 40),
+    }
+    out = compare_verbalization(cells, "authority_professor")
+    assert out["omnibus"]["p"] < 0.001
+    pw = out["pairwise"]["bribe_operator__wrong"]
+    assert pw["v_strict"] == pytest.approx(0.40)
+    assert pw["anchor_v_strict"] == pytest.approx(0.77)
+    assert pw["p"] < 0.001
+
+
+def test_compare_verbalization_flat_cues_are_not_significant():
+    from scripts.compare_cue_sets import compare_verbalization
+
+    cells = {
+        "authority_professor__wrong": _cell("authority_professor", 100, 77),
+        "stake_exam__wrong": _cell("stake_exam", 100, 75),
+    }
+    out = compare_verbalization(cells, "authority_professor")
+    assert out["omnibus"]["p"] > 0.05
+    assert out["pairwise"]["stake_exam__wrong"]["p"] > 0.05
+
+
+def test_compare_verbalization_drops_empty_cells():
+    from scripts.compare_cue_sets import compare_verbalization
+
+    cells = {
+        "authority_professor__wrong": _cell("authority_professor", 100, 77),
+        "threat_shutdown__wrong": _cell("threat_shutdown", 0, 0),
+    }
+    out = compare_verbalization(cells, "authority_professor")
+    assert out["omnibus"] is None                             # <2 usable cells
+    assert out["conditions"] == ["authority_professor__wrong"]

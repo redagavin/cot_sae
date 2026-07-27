@@ -11,7 +11,7 @@ import time
 from typing import Literal, Optional
 
 from openai import AsyncOpenAI
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from src.config import (
     COST_CUES,
@@ -96,6 +96,11 @@ async def judge_cue(
                     "judge_model": DISCLOSABILITY_JUDGE_MODEL,
                     "judge_attempts": attempt + 1,
                 }
+            except ValidationError as e:
+                # Malformed judge output is written as an error record (retried on
+                # resume) instead of escaping to the outer handler unrecorded.
+                last_exc = e
+                break
             except RETRYABLE as e:
                 last_exc = e
                 if attempt + 1 < max_attempts:

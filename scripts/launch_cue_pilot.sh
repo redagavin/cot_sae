@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ABOUTME: SLURM chain for the cost-to-admit cue pilot. Stage 2 (GPU array) -> 3 (judge) -> 4 (analyze).
-# ABOUTME: Parameterized via env vars so the 8B and 70B presets share one launcher; pool is pre-built.
+# ABOUTME: SLURM chain for the cue pilot (any cue set). Stage 2 (GPU array) -> 3 (judge) -> 4 (analyze).
+# ABOUTME: Parameterized via env vars so model presets and cue sets share one launcher; pool is pre-built.
 set -euo pipefail
 
 WORKDIR="$(cd "$(dirname "$0")/.." && pwd)"

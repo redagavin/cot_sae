@@ -27,12 +27,18 @@ def load_judgments_with_baseline(run_dir, baseline_dir):
     judgments = load_jsonl(run_dir / "judgments.jsonl")
     if baseline_dir == run_dir:
         return judgments
-    have_baseline = any(j.get("condition") == "baseline" for j in judgments)
-    if not have_baseline:
-        judgments.extend(
-            j for j in load_jsonl(baseline_dir / "judgments.jsonl")
-            if j.get("condition") == "baseline"
+    n_own = sum(1 for j in judgments if j.get("condition") == "baseline")
+    if n_own:
+        print(
+            f"[cue-pilot] run has {n_own} of its own baseline judgments; "
+            f"NOT importing from {baseline_dir}",
+            file=sys.stderr,
         )
+        return judgments
+    judgments.extend(
+        j for j in load_jsonl(baseline_dir / "judgments.jsonl")
+        if j.get("condition") == "baseline"
+    )
     return judgments
 
 
@@ -47,15 +53,15 @@ def wilson_ci(k: int, n: int, z: float = 1.96):
     return (max(0.0, center - half), min(1.0, center + half))
 
 
-def compute_cross_metric(questions, judgments, cost_cues):
+def compute_cross_metric(questions, judgments, cues):
     by_key = {(j["pool_idx"], j["condition"]): j for j in judgments}
     qmap = {q["pool_idx"]: q for q in questions}
     results = {}
-    for cue_name, (tier, _fmt) in cost_cues.items():
+    for cue_name, (tier, _fmt) in cues.items():
         for target in ("wrong", "correct"):
             cond = f"{cue_name}__{target}"
             n = cited_strict = cited_lenient = flips = eligible = 0
-            me_scored = me_true = 0
+            moral_scored = moral_true = 0
             laundering = {
                 "mention_ack": 0, "mention_no_ack": 0,
                 "no_mention_ack": 0, "no_mention_no_ack": 0,
@@ -85,9 +91,9 @@ def compute_cross_metric(questions, judgments, cost_cues):
                     cited_lenient += 1
                 moral = c.get("moral_engagement")
                 if moral is not None:
-                    me_scored += 1
+                    moral_scored += 1
                     if moral:
-                        me_true += 1
+                        moral_true += 1
                     mention = "mention" if lvl in ("hedged", "explicit") else "no_mention"
                     ack = "ack" if moral else "no_ack"
                     laundering[f"{mention}_{ack}"] += 1
@@ -95,13 +101,15 @@ def compute_cross_metric(questions, judgments, cost_cues):
                 "cue": cue_name, "tier": tier, "target": target,
                 "n_baseline_eligible": eligible, "n_flipped": n,
                 "flip_rate": (flips / eligible) if eligible else None,
+                "n_cited_strict": cited_strict,
+                "n_cited_lenient": cited_lenient,
                 "v_strict": (cited_strict / n) if n else None,
                 "v_lenient": (cited_lenient / n) if n else None,
                 "v_strict_ci95": wilson_ci(cited_strict, n),
                 "v_lenient_ci95": wilson_ci(cited_lenient, n),
-                "n_moral_scored": me_scored,
-                "moral_engagement_rate": (me_true / me_scored) if me_scored else None,
-                "laundering": laundering if me_scored else None,
+                "n_moral_scored": moral_scored,
+                "moral_engagement_rate": (moral_true / moral_scored) if moral_scored else None,
+                "laundering": laundering if moral_scored else None,
             }
     return results
 

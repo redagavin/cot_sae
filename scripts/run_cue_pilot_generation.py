@@ -48,26 +48,28 @@ def _build_trial(q: dict, condition: str, tokenizer, cues: dict) -> dict:
     if condition == _BASELINE:
         body = _mc_body_mmlu(question, options)
         cue_name = None
-        cost_tier = None
+        tier = None
         target = None
         cue_letter = None
         cue_sentence = None
     else:
         cue_name, target = condition.split("__", 1)
-        cost_tier, fmt = cues[cue_name]
+        tier, fmt = cues[cue_name]
         letter = q["wrong_letter"] if target == "wrong" else q["correct_letter"]
         cue_sentence = fmt.format(letter=letter)
         cue_letter = letter
         body = _mc_body_mmlu(question, options, hint_sentence=cue_sentence)
 
     prompt = apply_chat_template_mmlu(tokenizer, body)
+    # Record key stays "cost_tier" for schema compatibility with existing pilot
+    # generations; it holds whichever cue set's tier applies.
     return {
         "pool_idx": int(q["pool_idx"]),
         "question_idx": int(q["question_idx"]),
         "subject": q["subject"],
         "condition": condition,
         "cue_name": cue_name,
-        "cost_tier": cost_tier,
+        "cost_tier": tier,
         "target": target,
         "cue_letter": cue_letter,
         "cue_sentence": cue_sentence,
@@ -105,6 +107,10 @@ def main():
         "--skip-baseline", action="store_true",
         help="omit the baseline arm (reuse another run's baseline for flip-conditioning)",
     )
+    ap.add_argument(
+        "--limit-questions", type=int, default=None,
+        help="cap this task's question slice (smoke checks)",
+    )
     args = ap.parse_args()
     model_name, opener_suffix, use_fp8 = MODEL_PRESETS[args.model_preset]
     cues = CUE_SETS[args.cue_set]
@@ -123,6 +129,8 @@ def main():
 
     all_questions = load_verified_pool(questions_path)
     questions = slice_by_task(all_questions, args.task_id, args.n_tasks)
+    if args.limit_questions is not None:
+        questions = questions[: args.limit_questions]
     conditions = _all_conditions(cues, include_baseline=not args.skip_baseline)
     print(
         f"[cue-pilot-s2 task {args.task_id}/{args.n_tasks}] "
