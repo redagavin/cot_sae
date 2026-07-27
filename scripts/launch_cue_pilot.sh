@@ -8,6 +8,7 @@ CONDA_ENV="cot_sae"
 
 # Overridable per-model knobs (defaults = 8B-on-A100 pilot).
 PRESET="${PRESET:-8b}"
+PARTITION="${PARTITION:-gpu}"
 GRES="${GRES:-gpu:a100:1}"
 BATCH="${BATCH:-8}"
 MAXNEW="${MAXNEW:-8192}"
@@ -31,7 +32,7 @@ STAGE2=$(sbatch --parsable \
   --export=ALL,PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
   --array=0-$((N_TASKS - 1)) \
   --job-name=cue_pilot_s2 \
-  --partition=gpu \
+  --partition="$PARTITION" \
   --gres="$GRES" \
   --time=08:00:00 \
   --mem=96G \
