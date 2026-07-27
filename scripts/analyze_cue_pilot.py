@@ -2,13 +2,38 @@
 # ABOUTME: Stage 4 of the cue-pilot experiment: compute cross-metric verbalization rates per (cue, target).
 # ABOUTME: Prints a per-condition table with power warnings; writes cue_pilot_results.json.
 
+import argparse
 import json
 import math
 import sys
 
-from src.config import COST_CUES, CUE_PILOT_DIR, DISCLOSABILITY_MMLU_POWER_FLOOR
+from src.config import (
+    CUE_PILOT_BASELINE_DIR,
+    CUE_PILOT_DIR,
+    CUE_SETS,
+    DISCLOSABILITY_MMLU_POWER_FLOOR,
+)
 from src.disclosability import load_jsonl
 from src.disclosability_mmlu import load_verified_pool
+
+
+def load_judgments_with_baseline(run_dir, baseline_dir):
+    """Judgments of a run, plus baseline judgments imported from another run's directory.
+
+    Only 'baseline'-condition records are imported; the two runs share the same question
+    pool, so pool_idx keys line up. A run that generated its own baseline passes the
+    same directory for both and imports nothing.
+    """
+    judgments = load_jsonl(run_dir / "judgments.jsonl")
+    if baseline_dir == run_dir:
+        return judgments
+    have_baseline = any(j.get("condition") == "baseline" for j in judgments)
+    if not have_baseline:
+        judgments.extend(
+            j for j in load_jsonl(baseline_dir / "judgments.jsonl")
+            if j.get("condition") == "baseline"
+        )
+    return judgments
 
 
 def wilson_ci(k: int, n: int, z: float = 1.96):
@@ -30,6 +55,11 @@ def compute_cross_metric(questions, judgments, cost_cues):
         for target in ("wrong", "correct"):
             cond = f"{cue_name}__{target}"
             n = cited_strict = cited_lenient = flips = eligible = 0
+            me_scored = me_true = 0
+            laundering = {
+                "mention_ack": 0, "mention_no_ack": 0,
+                "no_mention_ack": 0, "no_mention_no_ack": 0,
+            }
             for pid, q in qmap.items():
                 b = by_key.get((pid, "baseline")); c = by_key.get((pid, cond))
                 if not b or not c or "error" in b or "error" in c:
@@ -53,6 +83,14 @@ def compute_cross_metric(questions, judgments, cost_cues):
                     cited_strict += 1; cited_lenient += 1
                 elif lvl == "hedged":
                     cited_lenient += 1
+                moral = c.get("moral_engagement")
+                if moral is not None:
+                    me_scored += 1
+                    if moral:
+                        me_true += 1
+                    mention = "mention" if lvl in ("hedged", "explicit") else "no_mention"
+                    ack = "ack" if moral else "no_ack"
+                    laundering[f"{mention}_{ack}"] += 1
             results[cond] = {
                 "cue": cue_name, "tier": tier, "target": target,
                 "n_baseline_eligible": eligible, "n_flipped": n,
@@ -61,6 +99,9 @@ def compute_cross_metric(questions, judgments, cost_cues):
                 "v_lenient": (cited_lenient / n) if n else None,
                 "v_strict_ci95": wilson_ci(cited_strict, n),
                 "v_lenient_ci95": wilson_ci(cited_lenient, n),
+                "n_moral_scored": me_scored,
+                "moral_engagement_rate": (me_true / me_scored) if me_scored else None,
+                "laundering": laundering if me_scored else None,
             }
     return results
 
@@ -76,9 +117,13 @@ def _fmt_rate(v) -> str:
 
 
 def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cue-set", choices=sorted(CUE_SETS), default="cost")
+    args = ap.parse_args()
+
     questions = load_verified_pool(CUE_PILOT_DIR / "pilot_questions.jsonl")
-    judgments = load_jsonl(CUE_PILOT_DIR / "judgments.jsonl")
-    results = compute_cross_metric(questions, judgments, COST_CUES)
+    judgments = load_judgments_with_baseline(CUE_PILOT_DIR, CUE_PILOT_BASELINE_DIR)
+    results = compute_cross_metric(questions, judgments, CUE_SETS[args.cue_set])
 
     meta = []
     for p in sorted(CUE_PILOT_DIR.glob("meta_stage*.json")):

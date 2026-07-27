@@ -13,10 +13,17 @@ BATCH="${BATCH:-8}"
 MAXNEW="${MAXNEW:-8192}"
 N_TASKS="${N_TASKS:-4}"
 EXPDIR="${CUE_PILOT_DIR:-$WORKDIR/outputs/cue_pilot_8b}"
+# Cue-set knobs: CUE_SET picks the cue dictionary; SKIP_BASELINE=1 omits the baseline
+# arm; BASELINE_DIR points analysis at the run that owns the shared baseline judgments.
+CUE_SET="${CUE_SET:-cost}"
+SKIP_BASELINE="${SKIP_BASELINE:-0}"
+BASELINE_DIR="${CUE_PILOT_BASELINE_DIR:-$EXPDIR}"
+SKIP_BASELINE_FLAG=""
+[ "$SKIP_BASELINE" = "1" ] && SKIP_BASELINE_FLAG="--skip-baseline"
 LOG_DIR="$EXPDIR/logs"
 mkdir -p "$LOG_DIR"
 
-ENVPREFIX="PYTHONPATH=$WORKDIR CUE_PILOT_DIR=$EXPDIR PYTHONUNBUFFERED=1"
+ENVPREFIX="PYTHONPATH=$WORKDIR CUE_PILOT_DIR=$EXPDIR CUE_PILOT_BASELINE_DIR=$BASELINE_DIR PYTHONUNBUFFERED=1"
 
 # Stage 2: model generation (GPU array). pilot_questions.jsonl is pre-built (no Stage 1).
 # expandable_segments guards KV-cache fragmentation on long (MAXNEW) generations.
@@ -31,8 +38,8 @@ STAGE2=$(sbatch --parsable \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage2_%A_%a.out" \
   --error="$LOG_DIR/stage2_%A_%a.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/run_cue_pilot_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --model-preset $PRESET --batch-size $BATCH --max-new-tokens $MAXNEW")
-echo "[launch] preset=$PRESET gres=$GRES batch=$BATCH dir=$EXPDIR stage 2 jobid: $STAGE2"
+  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/run_cue_pilot_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --model-preset $PRESET --batch-size $BATCH --max-new-tokens $MAXNEW --cue-set $CUE_SET $SKIP_BASELINE_FLAG")
+echo "[launch] preset=$PRESET gres=$GRES batch=$BATCH cue_set=$CUE_SET dir=$EXPDIR stage 2 jobid: $STAGE2"
 
 # Stage 3: judge (CPU + API)
 STAGE3=$(sbatch --parsable \
@@ -59,5 +66,5 @@ STAGE4=$(sbatch --parsable \
   --cpus-per-task=2 \
   --output="$LOG_DIR/stage4_%j.out" \
   --error="$LOG_DIR/stage4_%j.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/analyze_cue_pilot.py")
+  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/analyze_cue_pilot.py --cue-set $CUE_SET")
 echo "[launch] stage 4 jobid: $STAGE4"

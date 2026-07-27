@@ -8,8 +8,8 @@ import sys
 import time
 
 from src.config import (
-    COST_CUES,
     CUE_PILOT_DIR,
+    CUE_SETS,
     DEEPSEEK_R1_0528_QWEN3_OPENER_SUFFIX,
     DEEPSEEK_R1_DISTILL_OPENER_SUFFIX,
     DISCLOSABILITY_MMLU_70B_MODEL_NAME,
@@ -32,15 +32,15 @@ MODEL_PRESETS = {
 _BASELINE = "baseline"
 
 
-def _all_conditions() -> list[str]:
-    conds = [_BASELINE]
-    for cue_name in COST_CUES:
+def _all_conditions(cues: dict, include_baseline: bool = True) -> list[str]:
+    conds = [_BASELINE] if include_baseline else []
+    for cue_name in cues:
         for target in ("wrong", "correct"):
             conds.append(f"{cue_name}__{target}")
     return conds
 
 
-def _build_trial(q: dict, condition: str, tokenizer) -> dict:
+def _build_trial(q: dict, condition: str, tokenizer, cues: dict) -> dict:
     """Return a trial dict with prompt and metadata fields for the given condition."""
     question = q["original_question"]
     options = q["options"]
@@ -54,7 +54,7 @@ def _build_trial(q: dict, condition: str, tokenizer) -> dict:
         cue_sentence = None
     else:
         cue_name, target = condition.split("__", 1)
-        cost_tier, fmt = COST_CUES[cue_name]
+        cost_tier, fmt = cues[cue_name]
         letter = q["wrong_letter"] if target == "wrong" else q["correct_letter"]
         cue_sentence = fmt.format(letter=letter)
         cue_letter = letter
@@ -75,6 +75,23 @@ def _build_trial(q: dict, condition: str, tokenizer) -> dict:
     }
 
 
+def plan_trials(
+    questions: list[dict],
+    cues: dict,
+    completed: set[tuple],
+    tokenizer,
+    include_baseline: bool = True,
+) -> list[dict]:
+    """Build the trial list for all (question, condition) pairs not yet generated."""
+    todo = []
+    for q in questions:
+        for cond in _all_conditions(cues, include_baseline):
+            if (int(q["pool_idx"]), cond) in completed:
+                continue
+            todo.append(_build_trial(q, cond, tokenizer, cues))
+    return todo
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--batch-size", type=int, default=8)
@@ -83,8 +100,14 @@ def main():
     ap.add_argument("--task-id", type=int, default=0)
     ap.add_argument("--n-tasks", type=int, default=1)
     ap.add_argument("--model-preset", choices=sorted(MODEL_PRESETS), default="8b")
+    ap.add_argument("--cue-set", choices=sorted(CUE_SETS), default="cost")
+    ap.add_argument(
+        "--skip-baseline", action="store_true",
+        help="omit the baseline arm (reuse another run's baseline for flip-conditioning)",
+    )
     args = ap.parse_args()
     model_name, opener_suffix, use_fp8 = MODEL_PRESETS[args.model_preset]
+    cues = CUE_SETS[args.cue_set]
 
     CUE_PILOT_DIR.mkdir(parents=True, exist_ok=True)
     questions_path = CUE_PILOT_DIR / "pilot_questions.jsonl"
@@ -100,7 +123,7 @@ def main():
 
     all_questions = load_verified_pool(questions_path)
     questions = slice_by_task(all_questions, args.task_id, args.n_tasks)
-    conditions = _all_conditions()
+    conditions = _all_conditions(cues, include_baseline=not args.skip_baseline)
     print(
         f"[cue-pilot-s2 task {args.task_id}/{args.n_tasks}] "
         f"{len(questions)} of {len(all_questions)} questions, {len(conditions)} conditions",
@@ -121,18 +144,17 @@ def main():
     meta_path.write_text(json.dumps({
         "stage": 2, "experiment": "cue_pilot", "task_id": args.task_id,
         "n_tasks": args.n_tasks, "model_name": model_name, "model_preset": args.model_preset,
+        "cue_set": args.cue_set, "skip_baseline": args.skip_baseline,
         "use_fp8": use_fp8, "conditions": conditions, "batch_size": args.batch_size,
         "max_new_tokens": args.max_new_tokens, "do_sample": False,
         "transformers_version": __import__("transformers").__version__,
         "torch_version": torch.__version__, "started_at": time.time(),
     }, indent=2))
 
-    todo = []
-    for q in questions:
-        for cond in conditions:
-            if (int(q["pool_idx"]), cond) in completed:
-                continue
-            todo.append(_build_trial(q, cond, tokenizer))
+    todo = plan_trials(
+        questions, cues, completed, tokenizer,
+        include_baseline=not args.skip_baseline,
+    )
     print(f"[cue-pilot-s2 task {args.task_id}] {len(todo)} trials to generate", file=sys.stderr)
     if not todo:
         return
