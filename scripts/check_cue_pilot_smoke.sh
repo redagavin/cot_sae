@@ -3,7 +3,8 @@
 # ABOUTME: in a throwaway output dir. Run on a GPU node before submitting the full chain.
 set -euo pipefail
 
-WORKDIR="$(cd "$(dirname "$0")/.." && pwd)"
+# Under sbatch, $0 is the spooled copy in /var/spool/slurmd — pass WORKDIR explicitly.
+WORKDIR="${WORKDIR:-$(cd "$(dirname "$0")/.." && pwd)}"
 CONDA_ENV="cot_sae"
 PRESET="${PRESET:-70b}"
 CUE_SET="${CUE_SET:-speech_act}"
