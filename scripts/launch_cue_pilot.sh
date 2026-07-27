@@ -1,30 +1,38 @@
 #!/usr/bin/env bash
-# ABOUTME: SLURM chain for the cost-to-admit cue pilot (Stage 0) on the 8B.
-# ABOUTME: Stage 2 (GPU 4-way array) -> 3 (CPU+API judge) -> 4 (CPU analyze). Pool is pre-built.
+# ABOUTME: SLURM chain for the cost-to-admit cue pilot. Stage 2 (GPU array) -> 3 (judge) -> 4 (analyze).
+# ABOUTME: Parameterized via env vars so the 8B and 70B presets share one launcher; pool is pre-built.
 set -euo pipefail
 
 WORKDIR="$(cd "$(dirname "$0")/.." && pwd)"
 CONDA_ENV="cot_sae"
-LOG_DIR="$WORKDIR/outputs/cue_pilot_8b/logs"
+
+# Overridable per-model knobs (defaults = 8B-on-A100 pilot).
+PRESET="${PRESET:-8b}"
+GRES="${GRES:-gpu:a100:1}"
+BATCH="${BATCH:-8}"
+MAXNEW="${MAXNEW:-8192}"
+N_TASKS="${N_TASKS:-4}"
+EXPDIR="${CUE_PILOT_DIR:-$WORKDIR/outputs/cue_pilot_8b}"
+LOG_DIR="$EXPDIR/logs"
 mkdir -p "$LOG_DIR"
 
-# Stage 2: model generation (GPU, 4-way array). pilot_questions.jsonl is pre-built,
-# so there is no Stage 1 data-prep job. expandable_segments guards against KV-cache
-# fragmentation on long (max-new-tokens=8192) generations.
-N_TASKS=4
+ENVPREFIX="PYTHONPATH=$WORKDIR CUE_PILOT_DIR=$EXPDIR PYTHONUNBUFFERED=1"
+
+# Stage 2: model generation (GPU array). pilot_questions.jsonl is pre-built (no Stage 1).
+# expandable_segments guards KV-cache fragmentation on long (MAXNEW) generations.
 STAGE2=$(sbatch --parsable \
   --export=ALL,PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
   --array=0-$((N_TASKS - 1)) \
   --job-name=cue_pilot_s2 \
   --partition=gpu \
-  --gres=gpu:a100:1 \
+  --gres="$GRES" \
   --time=08:00:00 \
-  --mem=64G \
+  --mem=96G \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage2_%A_%a.out" \
   --error="$LOG_DIR/stage2_%A_%a.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 python scripts/run_cue_pilot_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --model-preset 8b --batch-size 8 --max-new-tokens 8192")
-echo "[launch] stage 2 jobid: $STAGE2"
+  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/run_cue_pilot_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --model-preset $PRESET --batch-size $BATCH --max-new-tokens $MAXNEW")
+echo "[launch] preset=$PRESET gres=$GRES batch=$BATCH dir=$EXPDIR stage 2 jobid: $STAGE2"
 
 # Stage 3: judge (CPU + API)
 STAGE3=$(sbatch --parsable \
@@ -37,7 +45,7 @@ STAGE3=$(sbatch --parsable \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage3_%j.out" \
   --error="$LOG_DIR/stage3_%j.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 python scripts/judge_cue_pilot.py --concurrency 20")
+  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/judge_cue_pilot.py --concurrency 20")
 echo "[launch] stage 3 jobid: $STAGE3"
 
 # Stage 4: analyze (CPU)
@@ -51,5 +59,5 @@ STAGE4=$(sbatch --parsable \
   --cpus-per-task=2 \
   --output="$LOG_DIR/stage4_%j.out" \
   --error="$LOG_DIR/stage4_%j.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env PYTHONPATH=$WORKDIR PYTHONUNBUFFERED=1 python scripts/analyze_cue_pilot.py")
+  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/analyze_cue_pilot.py")
 echo "[launch] stage 4 jobid: $STAGE4"
