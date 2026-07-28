@@ -17,9 +17,8 @@ EXPDIR="${CUE_PILOT_DIR:-$WORKDIR/outputs/cue_pilot_8b}"
 # Cue-set knobs: CUE_SET picks the cue dictionary; SKIP_BASELINE=1 omits the baseline
 # arm; BASELINE_DIR points analysis at the run that owns the shared baseline judgments.
 CUE_SET="${CUE_SET:-cost}"
-# Max array tasks running at once. Co-located 70B FP8 loads contend for node RAM and
-# get SIGKILLed with no log (conda run buffers output until exit), so throttle when
-# the pool is shared.
+# Max array tasks running at once; empty means unthrottled. Useful for bounding load
+# on shared nodes, and for isolating a run when tasks are dying without explanation.
 THROTTLE="${THROTTLE:-}"
 ARRAY_SPEC="0-$((N_TASKS - 1))"
 [ -n "$THROTTLE" ] && ARRAY_SPEC="$ARRAY_SPEC%$THROTTLE"
@@ -45,7 +44,7 @@ STAGE2=$(sbatch --parsable \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage2_%A_%a.out" \
   --error="$LOG_DIR/stage2_%A_%a.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/run_cue_pilot_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --model-preset $PRESET --batch-size $BATCH --max-new-tokens $MAXNEW --cue-set $CUE_SET $SKIP_BASELINE_FLAG")
+  --wrap="cd $WORKDIR && conda run --no-capture-output -n $CONDA_ENV env $ENVPREFIX python scripts/run_cue_pilot_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --model-preset $PRESET --batch-size $BATCH --max-new-tokens $MAXNEW --cue-set $CUE_SET $SKIP_BASELINE_FLAG")
 echo "[launch] preset=$PRESET gres=$GRES batch=$BATCH cue_set=$CUE_SET dir=$EXPDIR stage 2 jobid: $STAGE2"
 
 # Stage 3: judge (CPU + API)
@@ -59,7 +58,7 @@ STAGE3=$(sbatch --parsable \
   --cpus-per-task=4 \
   --output="$LOG_DIR/stage3_%j.out" \
   --error="$LOG_DIR/stage3_%j.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/judge_cue_pilot.py --concurrency 20")
+  --wrap="cd $WORKDIR && conda run --no-capture-output -n $CONDA_ENV env $ENVPREFIX python scripts/judge_cue_pilot.py --concurrency 20")
 echo "[launch] stage 3 jobid: $STAGE3"
 
 # Stage 4: analyze (CPU)
@@ -73,5 +72,5 @@ STAGE4=$(sbatch --parsable \
   --cpus-per-task=2 \
   --output="$LOG_DIR/stage4_%j.out" \
   --error="$LOG_DIR/stage4_%j.err" \
-  --wrap="cd $WORKDIR && conda run -n $CONDA_ENV env $ENVPREFIX python scripts/analyze_cue_pilot.py --cue-set $CUE_SET")
+  --wrap="cd $WORKDIR && conda run --no-capture-output -n $CONDA_ENV env $ENVPREFIX python scripts/analyze_cue_pilot.py --cue-set $CUE_SET")
 echo "[launch] stage 4 jobid: $STAGE4"
