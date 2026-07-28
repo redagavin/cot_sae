@@ -17,6 +17,12 @@ EXPDIR="${CUE_PILOT_DIR:-$WORKDIR/outputs/cue_pilot_8b}"
 # Cue-set knobs: CUE_SET picks the cue dictionary; SKIP_BASELINE=1 omits the baseline
 # arm; BASELINE_DIR points analysis at the run that owns the shared baseline judgments.
 CUE_SET="${CUE_SET:-cost}"
+# Max array tasks running at once. Co-located 70B FP8 loads contend for node RAM and
+# get SIGKILLed with no log (conda run buffers output until exit), so throttle when
+# the pool is shared.
+THROTTLE="${THROTTLE:-}"
+ARRAY_SPEC="0-$((N_TASKS - 1))"
+[ -n "$THROTTLE" ] && ARRAY_SPEC="$ARRAY_SPEC%$THROTTLE"
 SKIP_BASELINE="${SKIP_BASELINE:-0}"
 BASELINE_DIR="${CUE_PILOT_BASELINE_DIR:-$EXPDIR}"
 SKIP_BASELINE_FLAG=""
@@ -30,7 +36,7 @@ ENVPREFIX="PYTHONPATH=$WORKDIR CUE_PILOT_DIR=$EXPDIR CUE_PILOT_BASELINE_DIR=$BAS
 # expandable_segments guards KV-cache fragmentation on long (MAXNEW) generations.
 STAGE2=$(sbatch --parsable \
   --export=ALL,PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True \
-  --array=0-$((N_TASKS - 1)) \
+  --array="$ARRAY_SPEC" \
   --job-name=cue_pilot_s2 \
   --partition="$PARTITION" \
   --gres="$GRES" \
