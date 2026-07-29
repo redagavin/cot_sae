@@ -303,6 +303,20 @@ def test_compare_verbalization_flat_cues_are_not_significant():
     assert out["pairwise"]["stake_exam__wrong"]["p"] > 0.05
 
 
+def test_all_cells_empty_is_an_error(analysis_fixture):
+    from scripts.analyze_cue_pilot import assert_cells_populated, compute_cross_metric
+
+    questions, judgments = analysis_fixture
+    cues = {"bribe_operator": SPEECH_ACT_CUES["bribe_operator"]}
+
+    assert_cells_populated(compute_cross_metric(questions, judgments, cues))
+
+    # baseline judgments missing (e.g. an un-imported shared baseline) zeroes every cell
+    no_baseline = [j for j in judgments if j["condition"] != "baseline"]
+    with pytest.raises(SystemExit):
+        assert_cells_populated(compute_cross_metric(questions, no_baseline, cues))
+
+
 def test_compare_verbalization_drops_empty_cells():
     from scripts.compare_cue_sets import compare_verbalization
 

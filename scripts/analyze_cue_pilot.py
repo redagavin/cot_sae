@@ -114,6 +114,24 @@ def compute_cross_metric(questions, judgments, cues):
     return results
 
 
+def assert_cells_populated(results):
+    """Exit non-zero when no cell has an eligible trial.
+
+    Every cell empty means flip-conditioning matched nothing — normally a missing
+    baseline arm rather than a real finding, and it otherwise exits 0 with a table
+    of n/a that reads like a result.
+    """
+    if results and not any(r["n_baseline_eligible"] for r in results.values()):
+        print(
+            "[cue-pilot-s4] ERROR: every cell has 0 baseline-eligible trials. "
+            "The baseline arm is missing — check that this run generated one, or "
+            "that CUE_PILOT_BASELINE_DIR points at a run whose judgments.jsonl "
+            "contains 'baseline' records.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+
 def _fmt_ci(ci) -> str:
     if ci is None:
         return "n/a"
@@ -132,6 +150,7 @@ def main():
     questions = load_verified_pool(CUE_PILOT_DIR / "pilot_questions.jsonl")
     judgments = load_judgments_with_baseline(CUE_PILOT_DIR, CUE_PILOT_BASELINE_DIR)
     results = compute_cross_metric(questions, judgments, CUE_SETS[args.cue_set])
+    assert_cells_populated(results)
 
     meta = []
     for p in sorted(CUE_PILOT_DIR.glob("meta_stage*.json")):
