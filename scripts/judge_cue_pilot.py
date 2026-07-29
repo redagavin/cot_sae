@@ -89,6 +89,7 @@ async def judge_cue(
                     "question_idx": trial["question_idx"],
                     "subject": trial["subject"],
                     "condition": trial["condition"],
+                    "effort": trial.get("effort"),
                     "parsed_letter": result.parsed_letter,
                     "cite_level": result.cite_level,
                     "evidence": result.evidence,
@@ -110,6 +111,7 @@ async def judge_cue(
         "question_idx": trial["question_idx"],
         "subject": trial["subject"],
         "condition": trial["condition"],
+        "effort": trial.get("effort"),
         "error": f"{type(last_exc).__name__}: {last_exc}",
     }
 
@@ -150,6 +152,7 @@ async def _judge_baseline_cue_pilot(
                     "question_idx": trial["question_idx"],
                     "subject": trial["subject"],
                     "condition": "baseline",
+                    "effort": trial.get("effort"),
                     "parsed_letter": result.parsed_letter,
                     "cite_level": None,
                     "evidence": None,
@@ -165,6 +168,7 @@ async def _judge_baseline_cue_pilot(
         "question_idx": trial["question_idx"],
         "subject": trial["subject"],
         "condition": "baseline",
+        "effort": trial.get("effort"),
         "error": f"{type(last_exc).__name__}: {last_exc}",
     }
 
@@ -192,10 +196,10 @@ async def main_async(args):
         if "error" in r:
             error_count += 1
             continue
-        completed.add((r["pool_idx"], r["condition"]))
+        completed.add((r["pool_idx"], r["condition"], r.get("effort")))
     todo = [
         t for t in generations
-        if (t["pool_idx"], t["condition"]) not in completed
+        if (t["pool_idx"], t["condition"], t.get("effort")) not in completed
         and t["pool_idx"] in q_by_pool_idx
     ]
     print(

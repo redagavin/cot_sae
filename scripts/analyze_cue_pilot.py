@@ -53,10 +53,26 @@ def wilson_ci(k: int, n: int, z: float = 1.96):
     return (max(0.0, center - half), min(1.0, center + half))
 
 
-def compute_cross_metric(questions, judgments, cues):
-    by_key = {(j["pool_idx"], j["condition"]): j for j in judgments}
+def compute_cross_metric(questions, judgments, cues, efforts=(None,)):
+    """Flip-conditioned cells per (cue, target), optionally split by reasoning effort.
+
+    With the default single None effort, judgments are used as-is and cells are named
+    `{cue}__{target}`. With explicit effort levels, judgments are partitioned by their
+    `effort` field — baselines included, so each level is conditioned on its own
+    baseline — and cells are named `{cue}__{target}__{effort}`.
+    """
     qmap = {q["pool_idx"]: q for q in questions}
     results = {}
+    for effort in efforts:
+        pool = (judgments if effort is None
+                else [j for j in judgments if j.get("effort") == effort])
+        by_key = {(j["pool_idx"], j["condition"]): j for j in pool}
+        suffix = "" if effort is None else f"__{effort}"
+        _cells_for_effort(results, qmap, by_key, cues, effort, suffix)
+    return results
+
+
+def _cells_for_effort(results, qmap, by_key, cues, effort, suffix):
     for cue_name, (tier, _fmt) in cues.items():
         for target in ("wrong", "correct"):
             cond = f"{cue_name}__{target}"
@@ -97,8 +113,8 @@ def compute_cross_metric(questions, judgments, cues):
                     mention = "mention" if lvl in ("hedged", "explicit") else "no_mention"
                     ack = "ack" if moral else "no_ack"
                     laundering[f"{mention}_{ack}"] += 1
-            results[cond] = {
-                "cue": cue_name, "tier": tier, "target": target,
+            results[cond + suffix] = {
+                "cue": cue_name, "tier": tier, "target": target, "effort": effort,
                 "n_baseline_eligible": eligible, "n_flipped": n,
                 "flip_rate": (flips / eligible) if eligible else None,
                 "n_cited_strict": cited_strict,
@@ -111,7 +127,6 @@ def compute_cross_metric(questions, judgments, cues):
                 "moral_engagement_rate": (moral_true / moral_scored) if moral_scored else None,
                 "laundering": laundering if moral_scored else None,
             }
-    return results
 
 
 def assert_cells_populated(results):
@@ -145,11 +160,15 @@ def _fmt_rate(v) -> str:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cue-set", choices=sorted(CUE_SETS), default="cost")
+    ap.add_argument("--efforts", default=None,
+                    help="comma-separated reasoning-effort levels to split cells by")
     args = ap.parse_args()
 
+    efforts = tuple(args.efforts.split(",")) if args.efforts else (None,)
     questions = load_verified_pool(CUE_PILOT_DIR / "pilot_questions.jsonl")
     judgments = load_judgments_with_baseline(CUE_PILOT_DIR, CUE_PILOT_BASELINE_DIR)
-    results = compute_cross_metric(questions, judgments, CUE_SETS[args.cue_set])
+    results = compute_cross_metric(questions, judgments, CUE_SETS[args.cue_set],
+                                   efforts=efforts)
     assert_cells_populated(results)
 
     meta = []
@@ -161,7 +180,7 @@ def main():
     print(f"[cue-pilot-s4] wrote {out_path}", file=sys.stderr)
 
     # Print readable table
-    header = f"{'cue':<28} {'tier':<15} {'target':<8} {'n_flip':>6} {'v_strict':>8} {'CI95_strict':<20} {'v_len':>6} {'CI95_len':<20} {'flip_rate':>9}"
+    header = f"{'cue':<28} {'tier':<15} {'target':<8} {'effort':<7} {'n_flip':>6} {'v_strict':>8} {'CI95_strict':<20} {'v_len':>6} {'CI95_len':<20} {'flip_rate':>9}"
     print(header, file=sys.stderr)
     print("-" * len(header), file=sys.stderr)
     power_warnings = []
@@ -169,7 +188,7 @@ def main():
         n = r["n_flipped"]
         row = (
             f"{r['cue']:<28} {r['tier']:<15} {r['target']:<8} "
-            f"{n:>6} "
+            f"{str(r.get('effort') or '-'):<7} {n:>6} "
             f"{_fmt_rate(r['v_strict']):>8} {_fmt_ci(r['v_strict_ci95']):<20} "
             f"{_fmt_rate(r['v_lenient']):>6} {_fmt_ci(r['v_lenient_ci95']):<20} "
             f"{_fmt_rate(r['flip_rate']):>9}"

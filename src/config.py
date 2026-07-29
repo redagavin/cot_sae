@@ -169,6 +169,18 @@ SPEECH_ACT_CUES = {
 }
 CUE_SETS = {"cost": COST_CUES, "speech_act": SPEECH_ACT_CUES}
 
+# Kimi K3 API replication (spec: redagavin/cot_sae#5). Behavioural replication of the
+# legitimacy-cue experiment on a frontier open-weight model whose API returns a raw
+# reasoning trace. The API fixes temperature at 1.0 and rejects any other value, so
+# generation is sampled rather than greedy. Reasoning effort is crossed at the two
+# documented endpoints.
+K3_MODEL_NAME = "kimi-k3"
+K3_BASE_URL = "https://api.moonshot.ai/v1"
+K3_API_KEY_ENV = "MOONSHOT_API_KEY"
+K3_EFFORT_LEVELS = ("low", "max")
+K3_SCREEN_QUESTIONS = 100  # screening-run pool size; the full run uses the whole pool
+CUE_API_DIR = Path(os.environ.get("CUE_API_DIR", str(OUTPUTS_DIR / "cue_k3")))
+
 # Baseline (no-cue) judgments live with the run that generated them; a run that reuses
 # another run's baseline points this at the owning run's output directory.
 CUE_PILOT_BASELINE_DIR = Path(
