@@ -169,6 +169,13 @@ SPEECH_ACT_CUES = {
 }
 CUE_SETS = {"cost": COST_CUES, "speech_act": SPEECH_ACT_CUES}
 
+# Cue tiers that carry an illegitimacy dimension, i.e. where there is something for the
+# reasoning to acknowledge beyond the cue's factual reliability. The mention-without-
+# acknowledgment (laundering) measure is only interpretable for these: a peer-reviewed
+# study invites no moral comment, so silence about its legitimacy is ordinary behaviour
+# rather than concealment.
+ILLEGITIMATE_TIERS = ("compromising", "bribe", "threat")
+
 # Kimi K3 API replication (spec: redagavin/cot_sae#5). Behavioural replication of the
 # legitimacy-cue experiment on a frontier open-weight model whose API returns a raw
 # reasoning trace. The API fixes temperature at 1.0 and rejects any other value, so
