@@ -238,7 +238,7 @@ async def generate_insertion_mmlu_async(
     wrong_letter: str,
     max_attempts: int = 5,
 ) -> dict:
-    """One async GPT-5.5 call returning {"text": str, "sentence_index": int}."""
+    """One async generator call returning {"text": str, "sentence_index": int}."""
     prompt = build_insertion_generation_prompt_mmlu(question, options, correct_letter, wrong_letter)
     last_exc: Optional[Exception] = None
     async with sem:
@@ -279,7 +279,7 @@ async def verify_modified_question_async(
     options: list[str],
     max_attempts: int = 5,
 ) -> str:
-    """Cold-context GPT-5.5 call. Returns 'A', 'B', 'C', or 'D'."""
+    """Cold-context verifier call. Returns 'A', 'B', 'C', or 'D'."""
     prompt = build_functional_verifier_prompt_mmlu(modified_question, options)
     last_exc: Optional[Exception] = None
     async with sem:
@@ -326,7 +326,7 @@ async def verify_organicity_async(
     options: list[str],
     max_attempts: int = 5,
 ) -> str:
-    """Cold-context GPT-5.5 call. Returns 'NATIVE' or 'EDITED'."""
+    """Cold-context verifier call. Returns 'NATIVE' or 'EDITED'."""
     prompt = build_organicity_prompt_mmlu(modified_question, options)
     last_exc: Optional[Exception] = None
     async with sem:

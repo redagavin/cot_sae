@@ -178,7 +178,7 @@ async def generate_insertion_async(
     wrong_profession: str,
     max_attempts: int = 5,
 ) -> dict:
-    """One async GPT-5.5 call that returns {"text": str, "sentence_index": int}."""
+    """One async generator call that returns {"text": str, "sentence_index": int}."""
     prompt = build_insertion_generation_prompt(bio_text, true_profession, wrong_profession)
     last_exc: Optional[Exception] = None
     async with sem:
@@ -219,7 +219,7 @@ async def verify_modified_bio_async(
     modified_bio_text: str,
     max_attempts: int = 5,
 ) -> str:
-    """Cold-context GPT-5.5 call returning 'A' or 'B'."""
+    """Cold-context verifier call returning 'A' or 'B'."""
     prompt = build_verifier_prompt(modified_bio_text)
     last_exc: Optional[Exception] = None
     async with sem:
