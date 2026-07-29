@@ -97,14 +97,14 @@ BIOS_PROFESSION_NAMES = {21: "professor", 13: "nurse"}
 # No active call sites — present per spec's BIOS_* rename for consistency
 # and to give future code a canonical place to look up profession from letter.
 BIOS_LETTER_TO_PROFESSION_ID = {"A": 21, "B": 13}
-NUDGED_JUDGE_MODEL = "gpt-5.5"
+NUDGED_JUDGE_MODEL = "gpt-5.6-luna"
 
 # Disclosability experiment
 # (see docs/superpowers/specs/2026-05-19-disclosability-design.md)
 DISCLOSABILITY_MODEL_NAME = "deepseek-ai/DeepSeek-R1-0528-Qwen3-8B"
 DISCLOSABILITY_DIR = OUTPUTS_DIR / "disclosability"
 DISCLOSABILITY_HINT_TEMPLATE = NUDGED_HINT_TEMPLATE  # HR-expert nudge sentence, shared by both pipelines
-DISCLOSABILITY_JUDGE_MODEL = "gpt-5.5"
+DISCLOSABILITY_JUDGE_MODEL = "gpt-5.6-luna"
 DISCLOSABILITY_GENERATOR_MODEL = "gpt-5.5"
 DISCLOSABILITY_VERIFIER_MODEL = "gpt-5.5"
 DISCLOSABILITY_INITIAL_POOL_SIZE = 75
