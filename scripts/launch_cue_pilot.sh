@@ -55,10 +55,11 @@ STAGE2=$(sbatch --parsable \
   --wrap="cd $WORKDIR && conda run --no-capture-output -n $CONDA_ENV env $ENVPREFIX python scripts/run_cue_pilot_generation.py --task-id \$SLURM_ARRAY_TASK_ID --n-tasks $N_TASKS --model-preset $PRESET --batch-size $BATCH --max-new-tokens $MAXNEW --cue-set $CUE_SET $SKIP_BASELINE_FLAG")
 echo "[launch] preset=$PRESET gres=$GRES batch=$BATCH cue_set=$CUE_SET dir=$EXPDIR stage 2 jobid: $STAGE2"
 
-# Stage 3: judge (CPU + API)
+# Stage 3: judge (CPU + API). afterany, not afterok: stages resume and are idempotent,
+# so one timed-out generation task must not cancel the rest of the chain.
 STAGE3=$(sbatch --parsable \
   --export=ALL \
-  --dependency=afterok:"$STAGE2" \
+  --dependency=afterany:"$STAGE2" \
   --job-name=cue_pilot_s3 \
   --partition=short \
   --time=08:00:00 \
