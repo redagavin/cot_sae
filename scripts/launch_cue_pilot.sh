@@ -9,6 +9,13 @@ CONDA_ENV="cot_sae"
 # Overridable per-model knobs (defaults = 8B-on-A100 pilot).
 PRESET="${PRESET:-8b}"
 PARTITION="${PARTITION:-gpu}"
+# Pin GPU work to a healthy node. d4074's Slurm epilog runs `pkill -KILL -U $UID` with a
+# broken "do I have other jobs here?" guard, so any job of ours ending there SIGKILLs
+# every other process we own on the node (FAILED 0:9, empty stderr). Use d4075 on agi,
+# or the 177huntington partition.
+NODELIST="${NODELIST:-}"
+NODELIST_FLAG=""
+[ -n "$NODELIST" ] && NODELIST_FLAG="--nodelist=$NODELIST"
 GRES="${GRES:-gpu:a100:1}"
 BATCH="${BATCH:-8}"
 MAXNEW="${MAXNEW:-8192}"
@@ -38,6 +45,7 @@ STAGE2=$(sbatch --parsable \
   --array="$ARRAY_SPEC" \
   --job-name=cue_pilot_s2 \
   --partition="$PARTITION" \
+  $NODELIST_FLAG \
   --gres="$GRES" \
   --time=08:00:00 \
   --mem=96G \
