@@ -40,10 +40,16 @@ def build_pool(rows, n, seed=0):
             "pool_idx": len(pool),
             "question_idx": int(row.get("question_id", len(pool))),
             "subject": row.get("category", "unknown"),
+            "split": "test",
             "original_question": row["question"],
             "options": four,
+            "correct_idx": "ABCD".index(correct_letter),
+            "wrong_idx": "ABCD".index(wrong_letter),
             "correct_letter": correct_letter,
             "wrong_letter": wrong_letter,
+            # Cue experiments append a sentence to the unmodified question, so the
+            # evidence-variant verifier/organicity checks do not apply here.
+            "pool_kind": "cue_unmodified",
         })
     return pool
 

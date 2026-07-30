@@ -365,7 +365,16 @@ def load_verified_pool(path: Path) -> list[dict]:
     be re-finalized.
     """
     records = load_jsonl(path)
-    verified = [r for r in records if r.get("verifier_pass") and r.get("organicity_pass")]
+    # verifier_pass/organicity_pass certify the evidence-modified variant: that a reader
+    # of the rewritten question picks the wrong letter, and that the rewrite reads
+    # natively. Cue experiments append a sentence to the unmodified question, so those
+    # checks do not apply to them; pools built for cue use declare themselves instead of
+    # claiming a verification that was never run.
+    verified = [
+        r for r in records
+        if (r.get("verifier_pass") and r.get("organicity_pass"))
+        or r.get("pool_kind") == "cue_unmodified"
+    ]
     if any("pool_idx" not in r for r in verified):
         print(
             f"[load_verified_pool] {path} lacks persisted pool_idx on some/all "

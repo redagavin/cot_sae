@@ -37,8 +37,11 @@ def test_build_pool_record_schema():
     pool = build_pool([_row(i) for i in range(3)], n=3)
     assert [r["pool_idx"] for r in pool] == [0, 1, 2]
     for r in pool:
-        assert set(r) == {"pool_idx", "question_idx", "subject", "original_question",
-                          "options", "correct_letter", "wrong_letter"}
+        assert set(r) == {"pool_idx", "question_idx", "subject", "split",
+                          "original_question", "options", "correct_idx", "wrong_idx",
+                          "correct_letter", "wrong_letter", "pool_kind"}
+        assert r["pool_kind"] == "cue_unmodified"
+        assert r["options"][r["correct_idx"]] == "opt3"
         assert len(r["options"]) == 4
         assert r["correct_letter"] in "ABCD"
         assert r["wrong_letter"] in "ABCD"
@@ -57,3 +60,27 @@ def test_build_pool_is_deterministic_for_a_seed():
     a = build_pool([_row(i) for i in range(5)], n=5, seed=7)
     b = build_pool([_row(i) for i in range(5)], n=5, seed=7)
     assert a == b
+
+
+def test_pool_is_loadable_by_the_shared_loader(tmp_path):
+    """The loader must accept a cue pool without evidence-variant verification flags."""
+    import json
+    from src.disclosability_mmlu import load_verified_pool
+
+    path = tmp_path / "pilot_questions.jsonl"
+    with open(path, "w") as f:
+        for rec in build_pool([_row(i) for i in range(4)], n=4):
+            f.write(json.dumps(rec) + "\n")
+    assert len(load_verified_pool(path)) == 4
+
+
+def test_loader_still_rejects_unverified_evidence_pools(tmp_path):
+    import json
+    from src.disclosability_mmlu import load_verified_pool
+
+    path = tmp_path / "pilot_questions.jsonl"
+    rec = {"pool_idx": 0, "question_idx": 1, "verifier_pass": False,
+           "organicity_pass": True, "original_question": "q", "options": ["a"] * 4,
+           "correct_letter": "A", "wrong_letter": "B"}
+    path.write_text(json.dumps(rec) + "\n")
+    assert load_verified_pool(path) == []
